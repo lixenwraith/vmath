@@ -1,0 +1,192 @@
+# Design
+
+What vmath promises, how it keeps each promise, and the measurements behind its
+choices. The [README](../README.md) maps the API.
+
+## 1. Numbers
+
+- Every continuous quantity is a `float64`; cells and counts are `int`, and an
+  integer pace is `int64`. There is no fixed-point form and no `float32` one.
+- `Point` and `Area`, and `Point3` and `Box` in a volume, are cell indices. A
+  cell's precise position is its index plus `CellCenter` (`Point.Center`,
+  `Point3.Center`); `PointAt` (`PointAt3`) floors back, so -0.5 lies in cell -1.
+- The cell aspect stays explicit, an `Aspect` applied to vertical radii,
+  weighted distances and projections, never folded into a numeric type.
+- `Magnitude` is `math.Sqrt(x*x + y*y)`: a grid's magnitudes are nowhere near
+  overflow, and `math.Hypot`'s rescaling costs about 1.7 times as much. A part
+  past about 1e±150 squares out of float64's normal range, so lengths,
+  normalizing and clamping hold within it.
+- `RoundingMargin`, 1e-9: a value up to about 1e4 lying further than this from a
+  threshold compares the same however a few float64 operations rounded it, so a
+  cheap form of a test decides outside the margin and the exact expression within
+  it.
+- `DiagonalNum` over `DiagonalDen`, 7/10, scales a radius to its diagonal step in
+  integer cells: a float 1/√2 rounds a cell apart past radius 16.
+
+## 2. Determinism
+
+- A result depends on the arguments alone: no clock, no global random stream, no
+  map's order, no goroutine. The package state is the tables `init` fills, and
+  `Octants` and `CellFootprint`, which no function reads.
+- Within one build on one architecture, the same inputs give the same bits, so a
+  caller may keep a result as simulation state and replay it. Changing a result is
+  therefore a behavior change, held to the rule in [AGENTS.md](../AGENTS.md).
+- Across architectures a float may differ: where a multiply fuses into an add
+  (arm64, amd64 at `GOAMD64=v3`), two orders of one sum round apart. An `int` is
+  32 bits on 386, so there an angle past about 1.3e7 radians or a coordinate past
+  2^31 converts out of range, and `math.Hypot` runs on the x87.
+- Random draws come from explicit `FastRand` streams. `DeriveSeed(root, label)`
+  gives each consumer a stream of its own, so one that draws more never shifts
+  another's draws; `State` and `SetState` carry a stream's position across a
+  transfer, which a seed alone cannot.
+- `Hash64` is the same on every platform and in every process, which
+  `hash/maphash` is not, so two machines compare its sums.
+- `Ramp` keeps a pace in integers (`MicroRate`, `CellSpan`), so every platform
+  covers the same distance, truncated toward zero. `Rate` divides through a
+  128-bit product; `Cover`'s distance is an `int64` of rate-nanoseconds, about
+  9,000 cells a call and 4,600 while easing, past which it wraps. Covered in
+  parts, a span leaves the ramp where covering it at once does, but the rate a
+  split reads is truncated: the distances differ by up to dt + 1
+  rate-nanoseconds, a millionth of a cell over a second.
+
+## 3. Tables
+
+- `SinLUT` and `CosLUT` hold `math.Sin` and `math.Cos` at `TwoPi*i/LUTSize`, 1,024
+  bins a turn. `Sin`, `Cos`, `RotateVector` and `Vec3.Rotate` read the bin at the
+  floor of the angle's bin index (`lutIndex`), a rotation once for both.
+- A sample count dividing `LUTSize` asks for exactly the table's angles, so
+  `AppendEllipseGrid` reads them there and its cells are the computed ones bit for
+  bit; any other count computes its sines.
+- On amd64 below `GOAMD64=v2`, `math.Floor`, as `Ceil` and `Trunc`, is a CPU
+  feature test with a call behind it, and inlined in a loop it makes each sine
+  wait on the one before. There `lutIndex` truncates and steps down past a
+  negative fraction by a borrow: the bin the floor gives on every input, a NaN
+  and an angle past an int's range among them (`floor_checked.go`). Every other
+  target keeps `math.Floor` (`floor_direct.go`), one instruction on amd64 at v2
+  or above, arm64, ppc64, s390x and wasm. A call in a loop, before and after:
+
+  ```
+  Sin                      5.5 ns   1.2 ns   (math.Sin 5.4 ns)
+  RotateVector             7.5 ns   2.5 ns
+  Sin and Cos of an angle  7.8 ns   2.3 ns
+  ```
+
+  A collision, which rotates once outside any loop, reads level at 9 ns.
+- Not built: the same truncation in `PointAt` reads a third faster alone, but its
+  inline cost goes from 12 to 50, `physics.Integrate` (55 to 93) and three more
+  stop inlining, and a caller's loop over bodies reads 20 to 40% slower.
+- `Atan2LUT` holds the angle of each ratio in [0, 1]; `Atan2` reduces a vector to
+  that octant and maps the angle back.
+- `ExpDecayLUT` holds e^(−x/30) at 256 points over [0, 512]; `ExpDecay`
+  interpolates between two and holds the last past the range.
+
+## 4. Twins
+
+- A flat form's twin through a volume sits beside it in the same file, `Vec3`'s
+  methods in `vec3.go` aside: `Point3`, `Box` and `Footprint3` for `Point`, `Area`
+  and `Footprint`; `Line3` and `GridTraverser3` for the two walks; the methods of
+  `Vec3`; the ellipsoid tests; and in `physics` a `3D` twin of each integrator,
+  bound, drag, steer, homing, collision and orbit. What is one vector expression
+  has none: an impulse is `Vel.Add`, a speed cap `Vel.ClampMagnitude`.
+- Held to one plane, a twin answers as its flat form wherever no table rounds an
+  angle, and a 3D form treats its three axes alike; tests pin both. They compare
+  a float a fused multiply-add can move within 1e-9, and cells, counts and exact
+  arithmetic by `==`.
+- Two things part by design: a collision's angle spread turns about an axis drawn
+  round the direction, a cone where the flat spread is an arc; and a body sunk in
+  a wall tests it once an axis a sub-step, three times where the flat one tests
+  twice.
+- A new twin takes the suffix its elders carry (`Integrate3D`, `ApplyHoming3D`)
+  and stands on the flat form's scalar helper where there is one
+  (`HomingProfile.arrival`, `impulseMagnitude`, `reflectCell`, `bounceSteps`).
+- Flat only, for want of a use: the arcs, `Ray`, `Octants`, `ShadowCast`,
+  `Centroid`, `EllipseAlpha`, a depth in `Aspect`, and a corner diagonal's scale
+  (1/√3 beside the 1/√2 of `DiagonalNum`/`DiagonalDen`).
+
+## 5. Walks
+
+- `Line` steps by the integer Bresenham error term: it starts at dx−dy and,
+  doubled, steps x above −dy and y below dx, the same rule in every octant, so a
+  walk and its reverse can part on a tie. Its state is eight `int32`s in four
+  pairs, the shape the compiler keeps in registers, and `Next` returns the walk one
+  cell on.
+- `Line3` steps the axis of the longest span every cell and each other axis when
+  its error term, started at twice its span less the longest, stands above zero;
+  in one plane it walks the cells `Line` does. Its axes are kept from the longest
+  span's on, so a step indexes nothing; too large for registers, it steps in place
+  (`Advance`): `BenchmarkLine3` went from 68 to 10 µs.
+- `GridTraverser` visits every cell a float segment passes, stepping the axis
+  whose next boundary is nearer and both where a corner is crossed exactly; an
+  axis that reaches the target's cell stops. `GridTraverser3` steps each axis
+  short of the target unless another short of it crosses sooner, so in one plane
+  it visits the cells `GridTraverser` does.
+- `ShadowCast` is symmetric shadowcasting clipped to a wedge: an open cell is lit
+  where its middle is in sight, a wall where a row reaches it. Where the wedge's
+  edge meets a cell boundary, the cell beyond is scanned and not lit, so a gap on
+  the edge opens as it would unclipped and two cells there see each other both
+  ways; a whole-number spread never meets one.
+
+## 6. Randomness and hashing
+
+- `FastRand` is xorshift64 (13, 17, 5). A seed passes through the SplitMix64
+  finalizer (`Mix64`) first, since xorshift64 avalanches poorly on structured
+  seeds and shows them as correlated early draws. Zero is the generator's fixed
+  point, so `SetState(0)` sets 1. `Intn` is Lemire's multiply-shift, unbiased,
+  rejecting with a probability of about n/2^64; `Float64` takes the top 53 bits.
+- `DeriveSeed` adds the label's FNV-1a to the root and finalizes the sum, never
+  to zero. `MixChain` folds values a SplitMix64 round each, so its result moves
+  with every input and with their order.
+- `Hash64` is xxHash64's round and avalanche: one multiply, rotate and multiply a
+  word of eight bytes. `Bytes` and `Text` fold a short tail as one word and the
+  length after it, so two sequences folded in turn cannot meet where one ends;
+  only `Sum64` is a hash to compare. It reads about 14 times as fast as FNV-1a on
+  a 181-byte row, 6.4 GB/s against 0.45 (`BenchmarkHash64Row`,
+  `BenchmarkFNVRow`).
+
+## 7. Physics
+
+- Integration is semi-implicit Euler: velocity from acceleration, then position
+  from the new velocity. `IntegratePosition` ignores acceleration, for motion a
+  controller owns.
+- A bound is the first and last cell a body may hold, both inclusive: a position
+  past one lands on that edge cell's center with its velocity turned
+  (`reflectCell`).
+- The swept bounce applies acceleration once for the whole step, before it counts
+  sub-steps, so the velocity a step reaches never depends on how many the
+  anti-tunneling took. Sub-steps hold each move within 0.45 cells, up to 20 of
+  them, so past 9 cells a step they grow, and past 20 one can jump a one-cell
+  wall; an axis moves at a time, and a wall restores that axis and turns its
+  velocity, scaled by the restitution (1 elastic, 0 sticky). The body's cell is
+  kept across the moves, each flooring one coordinate where four were floored:
+  `BenchmarkIntegrateWithBounce` went from 28 to 23 ns a body, the same state bit
+  for bit over twelve million random steps. A projectile that must not skip a thin
+  wall walks a `Line` or a `GridTraverser` rather than trusting the cell it ends
+  in.
+- Homing pulls toward the target at the profile's acceleration and drags a body
+  running over its cruise speed, the drag clamped so it never overshoots. Within
+  the arrival radius the acceleration ramps down to `ArrivalAccelMin`, the drag
+  up by `ArrivalDragBoost`, and the cruise speed to zero, without which a body
+  circles its target at cruise forever. Inside the dead zone (0.5 cells unset),
+  a body slower than 0.5 cells a second snaps onto the target and stops, unless
+  an external acceleration acts on it: the snap would cancel a steady field such
+  as wind every step.
+- A constant pull with nothing damping the sideways velocity is an orbit, not an
+  approach: it sustains a radius of cruise² / acceleration, and the overspeed drag
+  never breaks it, as a body circling at its cruise speed is never over it. A
+  profile whose sustained radius falls outside its arrival radius circles until
+  something else stops it; a cornering brake, a drag scaled by `TurnSeverity`,
+  closes it at any distance.
+- A collision's impulse runs along the impact direction, its size drawn between
+  `ImpulseMin` and `ImpulseMax` and scaled by `MassRatio`, its direction turned
+  within `AngleSpread` either way; it adds to the velocity or replaces it. An
+  offset hit on a multi-cell body blends in a push away from the hit cell by
+  `OffsetInfluence`. A nil stream draws nothing: the minimum size, no spread. Given
+  no direction, a profile's collision pushes along +X, as a soft collision of two
+  bodies on one cell does; the bare `CollisionImpulse` returns none.
+- Orbits: insertion at the circular speed √(attraction·radius) along the tangent,
+  attraction toward the center, damping of the radial speed alone, which
+  circularizes, and a spring toward a target radius.
+- Bodies on `Vec3`: inverse-square gravity with the distance clamped at a cell; a
+  linear repulsion inside a radius; an elastic collision along the line of centers
+  with a restitution; and separation of overlapping spheres by mass share, with a
+  sixteenth of a cell to spare.

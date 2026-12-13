@@ -1,0 +1,56 @@
+name: Test
+
+on:
+  push:
+    branches: [ main, 'claude/*' ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Vet, test and build
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v6
+
+    - name: Set up Go
+      uses: actions/setup-go@v6
+      with:
+        go-version-file: go.mod
+        cache: false # A standard-library-only module has no go.sum.
+
+    - name: gofmt -l
+      run: out=$(gofmt -l .); [ -z "$out" ] || { echo "$out"; exit 1; }
+
+    - name: Vet code
+      run: go vet ./...
+
+    - name: Run tests with race detector
+      run: go test -race ./...
+      env:
+        # Halt on the first race; its report prints beside the failing package.
+        GORACE: "halt_on_error=1"
+
+    # The floor's other build path, and the fused multiply-add a twin's tolerance is for.
+    - name: Test at GOAMD64=v3
+      run: GOAMD64=v3 go test ./...
+
+    - name: Test with a 32-bit int
+      run: GOARCH=386 go test ./...
+
+    - name: Build a browser target
+      run: GOOS=js GOARCH=wasm go build ./...
+
+    # The rules the tests sample, on the inputs a fuzzer looks for.
+    - name: Fuzz each target ten seconds
+      run: |
+        for pkg in $(go list ./...); do
+          for target in $(go test -list '^Fuzz' "$pkg" | grep '^Fuzz' || true); do
+            go test -run '^$' -fuzz "^${target}\$" -fuzztime=10s "$pkg"
+          done
+        done
