@@ -88,6 +88,94 @@ func checkFloorBin(t *testing.T, a float64) {
 	}
 }
 
+// TestSinCosLerpWithin5e6OfMathOrNaN holds the forms read between the bins to
+// math's sine and cosine up to a million turns either way, across each bin's
+// edges and through each whole turn, and to NaN past 2^51 bins, at an infinity
+// and at a NaN
+func TestSinCosLerpWithin5e6OfMathOrNaN(t *testing.T) {
+	step := TwoPi / LUTSize
+	for _, a := range []float64{0, math.Copysign(0, -1), math.SmallestNonzeroFloat64, -math.SmallestNonzeroFloat64,
+		-0.5 * step, -step, 0x1p31 / radToIndex, -0x1p31 / radToIndex, 0x1p40 / radToIndex, -0x1p40 / radToIndex,
+		(0x1p51 - 2) / radToIndex, (-0x1p51 + 2) / radToIndex, (0x1p51 + 2) / radToIndex, (-0x1p51 - 2) / radToIndex,
+		0x1p63 / radToIndex, -0x1p63 / radToIndex, math.MaxFloat64, -math.MaxFloat64,
+		math.Inf(1), math.Inf(-1), math.NaN(), math.Copysign(math.NaN(), -1)} {
+		checkLerp(t, a)
+	}
+	for _, turn := range []float64{-1e6, -1, 0, 1, 1e6} {
+		for i := -2 * 64; i <= 2*64; i++ {
+			checkLerp(t, turn*TwoPi+float64(i)*step/64)
+		}
+	}
+	rng := NewFastRand(0x1E4)
+	for range 1_000_000 {
+		checkLerp(t, (rng.Float64()-0.5)*2e6*TwoPi)
+		checkLerp(t, (rng.Float64()-0.5)*4*TwoPi)
+	}
+}
+
+// FuzzSinCosLerpWithin5e6OfMathOrNaN holds the test's rule on the angles the
+// fuzzer finds
+func FuzzSinCosLerpWithin5e6OfMathOrNaN(f *testing.F) {
+	for _, a := range []float64{0, -0.5 * TwoPi / LUTSize, TwoPi - 1e-12, -1e6 * TwoPi, 0x1p51 / radToIndex, math.Inf(1), math.NaN()} {
+		f.Add(a)
+	}
+	f.Fuzz(checkLerp)
+}
+
+// checkLerp fails t unless SinLerp and CosLerp of a lie within 5e-6 of math's,
+// or 4.71e-6 and a 2^52nd of a where that is more, up to 2^51 bins either way, and
+// are NaN past them; within a bin of 2^51 either answer holds
+func checkLerp(t *testing.T, a float64) {
+	s, c := SinLerp(a), CosLerp(a)
+	nan := math.IsNaN(s) && math.IsNaN(c)
+	tol := max(5e-6, 4.71e-6+math.Abs(a)*0x1p-52)
+	near := math.Abs(s-math.Sin(a)) <= tol && math.Abs(c-math.Cos(a)) <= tol
+	switch bins := math.Abs(a * radToIndex); {
+	case bins <= 0x1p51-1 && near, bins >= 0x1p51+1 && nan, math.IsNaN(bins) && nan:
+	case bins > 0x1p51-1 && bins < 0x1p51+1 && (near || nan):
+	default:
+		t.Helper()
+		t.Fatalf("angle %v (%v bins): SinLerp %v, CosLerp %v, want %v and %v within %g", a, bins, s, c, math.Sin(a), math.Cos(a), tol)
+	}
+}
+
+// TestSinCosLerpReadABinsEntriesAtItsOwnAngle holds the forms, where an angle
+// has nothing left over, to its bin's entries on every target up to 2^51 bins,
+// and to Sin's and Cos's within an int's range
+func TestSinCosLerpReadABinsEntriesAtItsOwnAngle(t *testing.T) {
+	var ks []int64
+	for k := range int64(3 * LUTSize) {
+		ks = append(ks, k, -k-1)
+	}
+	for _, base := range []int64{1e6 * LUTSize, 1 << 31, 1 << 40, 1<<51 - LUTSize} {
+		for j := range int64(LUTSize) {
+			ks = append(ks, base+j, -base-j)
+		}
+	}
+	read := 0
+	for _, k := range ks {
+		a0 := float64(k) / radToIndex
+		found := false
+		for _, a := range []float64{a0, -a0, math.Nextafter(a0, 0), math.Nextafter(a0, math.Inf(int(k)))} {
+			if a*radToIndex != float64(k) {
+				continue
+			}
+			found = true
+			s, c := SinLerp(a), CosLerp(a)
+			if i := k & LUTMask; s != SinLUT[i] || c != CosLUT[i] ||
+				k >= math.MinInt32 && k <= math.MaxInt32 && (s != Sin(a) || c != Cos(a)) {
+				t.Fatalf("angle %v (bin %d): SinLerp %v, CosLerp %v, want %v and %v", a, k, s, c, SinLUT[i], CosLUT[i])
+			}
+		}
+		if found {
+			read++
+		}
+	}
+	if read < len(ks)*3/4 {
+		t.Fatalf("found the own angles of %d bins of %d", read, len(ks))
+	}
+}
+
 func TestAtan2Range(t *testing.T) {
 	rng := NewFastRand(0xA7A2)
 	for range 50000 {

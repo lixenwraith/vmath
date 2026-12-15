@@ -14,6 +14,8 @@ var (
 
 	bfx, bfy = 7.25, 3.5
 	bfCount  = 137
+	// bfTurn is a 440 Hz tone's turn a sample at 44.1 kHz
+	bfTurn = TwoPi * 440 / 44100
 )
 
 func BenchmarkMagnitude(b *testing.B) {
@@ -44,6 +46,40 @@ func BenchmarkSinStdlib(b *testing.B) {
 	for b.Loop() {
 		sinkF = math.Sin(bfx)
 	}
+}
+
+// BenchmarkSinTurning fills a buffer from an angle turning a tone's step a
+// sample, as an oscillator does, and reports a call's share of it
+func BenchmarkSinTurning(b *testing.B) {
+	var buf [1024]float64
+	perCall := func(b *testing.B) {
+		b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*len(buf)), "ns/call")
+	}
+	b.Run("SinLerp", func(b *testing.B) {
+		for b.Loop() {
+			for i, a := 0, bfx; i < len(buf); i, a = i+1, a+bfTurn {
+				buf[i] = SinLerp(a)
+			}
+		}
+		perCall(b)
+	})
+	b.Run("Sin", func(b *testing.B) {
+		for b.Loop() {
+			for i, a := 0, bfx; i < len(buf); i, a = i+1, a+bfTurn {
+				buf[i] = Sin(a)
+			}
+		}
+		perCall(b)
+	})
+	b.Run("math.Sin", func(b *testing.B) {
+		for b.Loop() {
+			for i, a := 0, bfx; i < len(buf); i, a = i+1, a+bfTurn {
+				buf[i] = math.Sin(a)
+			}
+		}
+		perCall(b)
+	})
+	sinkF = buf[1]
 }
 
 func BenchmarkAtan2(b *testing.B) {

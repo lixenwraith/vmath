@@ -75,6 +75,33 @@ choices. The [README](../README.md) maps the API.
 - Not built: the same truncation in `PointAt` reads a third faster alone, but its
   inline cost goes from 12 to 50, `physics.Integrate` (55 to 93) and three more
   stop inlining, and a caller's loop over bodies reads 20 to 40% slower.
+- `SinLerp` and `CosLerp` read between the bins: the nearest bin's entries,
+  stepped through the angle left over, r, as sin b + r·cos b and cos b − r·sin b.
+  Half a bin out the step misses by r²/2, 4.7e-6, and what it adds beside a tone
+  stands 117 dB under it, where the floor's stands 55 dB under. At a bin's own
+  angle nothing is left over, and they read the bin's entries, as `Sin` and `Cos`
+  do.
+- Their bin is no int's: 1.5·2^52 added to the angle in bins rounds it to a whole
+  number held in the sum's low bits, so every target, 386 among them, reads the
+  same bin up to 2^51 bins either way. Past them the sum's exponent changes, and
+  there, as at an infinity and a NaN, the forms are NaN. Past a million turns,
+  the angle's rounding into bins adds up to a 2^52nd of it to their error. That
+  rounding is explicit (`float64`), or arm64 fuses the product into the
+  subtraction that takes the rest, and a bin's own angle keeps one.
+- A loop over a turning angle (`BenchmarkSinTurning`), ns a call, medians of
+  alternating runs:
+
+  ```
+            default  GOAMD64=v3
+  SinLerp    1.18     1.17
+  Sin        1.21     0.79
+  math.Sin   5.71     5.54
+  ```
+
+- Not built: a line between two entries of one table, as close and as clean.
+  From a 32.32 fixed point it read 1.28 and 1.24 ns and leaves an angle past an
+  int64's range to the target's conversion; from the floor, 2.35. The bias with
+  no check of the exponent: past 2^52 bins its rest can reach 2^50 bins.
 - `Atan2LUT` holds the angle of each ratio in [0, 1]; `Atan2` reduces a vector to
   that octant and maps the angle back.
 - `ExpDecayLUT` holds e^(−x/30) at 256 points over [0, 512]; `ExpDecay`

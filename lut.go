@@ -16,13 +16,18 @@ var (
 const (
 	// radToIndex is a precalculated multiplier to convert radians to a LUT index
 	radToIndex = float64(LUTSize) / (2.0 * math.Pi)
+	// binRad is a bin's width in radians
+	binRad = 2.0 * math.Pi / float64(LUTSize)
 	// oneBits is math.Float64bits(1), under which lie the bits of every positive
 	// float below one
 	oneBits = 0x3FF0000000000000
+	// roundBias, added to a float within 2^51 of zero, rounds it to a whole number
+	// held in the low bits of a sum whose exponent field is roundExp, 2^52's
+	roundBias = 0x1.8p52
+	roundExp  = 0x433
 )
 
 func init() {
-	// Initialize trigonometric LUTs.
 	for i := range LUTSize {
 		rad := 2.0 * math.Pi * float64(i) / float64(LUTSize)
 		SinLUT[i] = math.Sin(rad)
@@ -33,7 +38,6 @@ func init() {
 		Atan2LUT[i] = math.Atan(ratio)
 	}
 
-	// Initialize the exponential decay LUT.
 	for i := range ExpLUTSize {
 		x := float64(i) * float64(ExpLUTMaxInput) / float64(ExpLUTSize-1)
 		ExpDecayLUT[i] = math.Exp(-x / ExpLUTDecayK)
@@ -61,6 +65,41 @@ func Sin(angleRad float64) float64 { return SinLUT[lutIndex(angleRad)] }
 
 // Cos returns the cosine of angleRad using O(1) LUT lookup.
 func Cos(angleRad float64) float64 { return CosLUT[lutIndex(angleRad)] }
+
+// lutLean is the bin nearest angleRad and the angle left over past it, in
+// radians. It converts nothing to an int, so every target reads the same bin up
+// to 2^51 bins either way; past them, at an infinity and at a NaN, what is left
+// over is NaN.
+func lutLean(angleRad float64) (int, float64) {
+	// rounded, or arm64 fuses the product into the subtraction below and leaves a
+	// bin's own angle a rest
+	v := float64(angleRad * radToIndex)
+	t := v + roundBias
+	b := math.Float64bits(t)
+	i := int(b) & LUTMask
+	if b>>52 != roundExp {
+		// NaN made here, as math.NaN()'s constant would hold a register through a
+		// caller's loop and cost each turn three moves
+		return i, 0 / (v - v)
+	}
+	return i, (v - (t - roundBias)) * binRad
+}
+
+// SinLerp returns the sine of angleRad read between the table's bins: the
+// nearest bin's sine, stepped along its cosine through the angle left over.
+// It is within 5e-6 of math.Sin up to a million turns either way, Sin's entry at
+// a bin's own angle, and NaN past 2^51 bins, at an infinity and at a NaN.
+func SinLerp(angleRad float64) float64 {
+	i, r := lutLean(angleRad)
+	return SinLUT[i] + CosLUT[i]*r
+}
+
+// CosLerp returns the cosine of angleRad read between the bins, as SinLerp reads
+// the sine.
+func CosLerp(angleRad float64) float64 {
+	i, r := lutLean(angleRad)
+	return CosLUT[i] - SinLUT[i]*r
+}
 
 // Atan2 returns angle in [0, 2π) for (dy, dx) using LUT.
 // The octant reduction keeps the lookup table compact.
@@ -129,6 +168,5 @@ func ExpDecay(count int) float64 {
 	v0 := ExpDecayLUT[idx]
 	v1 := ExpDecayLUT[idx+1]
 
-	// Linear interpolation between the two closest values
 	return v0 + (v1-v0)*frac
 }
