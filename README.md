@@ -63,10 +63,13 @@ Go 1.27.4 or newer; no dependencies.
 - Scalars: `Lerp`, `Clamp`, `Sign`, `IntAbs`, `DegToRad`, `RadToDeg`; `Smoothstep`
   (0 to 1 between two values, level at both); `DecayDt` (e^(−rate·dt), the share a
   decay leaves after a step of any length).
-- Tables: `Sin` and `Cos` read a 1,024-bin table at the angle's bin, floored;
-  `Atan2(dy, dx)` reduces to an octant table; `ExpDecay(n)` is e^(−n/30)
-  interpolated over [0, 512] and held past it. The tables are `SinLUT`, `CosLUT`,
-  `Atan2LUT` and `ExpDecayLUT`.
+- Tables: `Sin` and `Cos` read a 1,024-bin table at the angle's bin, floored,
+  which suits cells on a grid; `SinLerp` and `CosLerp` read between its bins,
+  within 5e-6 of `math.Sin` and NaN past 2^51 bins, for an angle turned a little
+  a step, as a tone's is, whose floored steps would be heard. `Atan2(dy, dx)`
+  reduces to an octant table; `ExpDecay(n)` is e^(−n/30) interpolated over
+  [0, 512] and held past it. The tables are `SinLUT`, `CosLUT`, `Atan2LUT` and
+  `ExpDecayLUT`.
 - 2D vectors, as `x, y` pairs: `Magnitude`, `MagnitudeSq`, `Normalize2D` (zero
   stays zero), `ClampMagnitude`, `ScaleVector`, `DotProduct`, `Perpendicular`
   (turned +90°), `RotateVector` (by the table), `Reflect` (off a unit normal).
