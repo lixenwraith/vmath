@@ -72,7 +72,8 @@ func TestVec3Operations(t *testing.T) {
 
 // TestVec3TurnsAndMirrorsAboutAnAxis: a cross product stands square to both by the
 // right hand; a turn about an axis keeps a vector's length and its part along the
-// axis and undoes by the opposite turn; a mirror flips the part along the normal.
+// axis and undoes by the opposite turn, to the table's step by an angle and
+// exactly by its sine and cosine; a mirror flips the part along the normal.
 func TestVec3TurnsAndMirrorsAboutAnAxis(t *testing.T) {
 	if got := (Vec3{X: 1}).Cross(Vec3{Y: 1}); got != (Vec3{Z: 1}) {
 		t.Fatalf("x cross y = %v, want z", got)
@@ -99,6 +100,12 @@ func TestVec3TurnsAndMirrorsAboutAnAxis(t *testing.T) {
 		if back := r.Rotate(axis, -angle); back.Sub(v).Magnitude() > 0.02*v.Magnitude() {
 			t.Fatalf("%v turned %v about %v and back is %v", v, angle, axis, back)
 		}
+		sin, cos := math.Sincos(angle)
+		e := v.RotateSinCos(axis, sin, cos)
+		if math.Abs(e.Magnitude()-v.Magnitude()) > 1e-9 || math.Abs(e.Dot(axis)-v.Dot(axis)) > 1e-9 ||
+			!nearV3(e.RotateSinCos(axis, -sin, cos), v) || !nearV3(v.RotateSinCos(axis, Sin(angle), Cos(angle)), r) {
+			t.Fatalf("%v turned %v about %v by its sine and cosine is %v, by the table's %v", v, angle, axis, e, r)
+		}
 		m := v.Reflect(axis)
 		if math.Abs(m.Dot(axis)+v.Dot(axis)) > 1e-9 || m.Reflect(axis).Sub(v).Magnitude() > 1e-9 {
 			t.Fatalf("%v mirrored in %v is %v", v, axis, m)
@@ -113,6 +120,79 @@ func nearV3(a, b Vec3) bool {
 		return math.Abs(a-b) <= 1e-9*math.Max(1, math.Max(math.Abs(a), math.Abs(b)))
 	}
 	return near(a.X, b.X) && near(a.Y, b.Y) && near(a.Z, b.Z)
+}
+
+// TestABasisIsThreeSquareAxesThatTurnAboutThemselves: BasisAlong's axes are unit,
+// square and right-handed, Z along its first vector and Y on its second's side;
+// Local and World undo each other; a turn about an axis keeps it and turns the
+// other two by the angle, a thousand small turns as one; and no basis stands on a
+// zero vector or on two in a line.
+func TestABasisIsThreeSquareAxesThatTurnAboutThemselves(t *testing.T) {
+	rng := NewFastRand(0xb5)
+	vec := func() Vec3 {
+		return Vec3{rng.Float64()*20 - 10, rng.Float64()*20 - 10, rng.Float64()*20 - 10}
+	}
+	square := func(b Basis3) bool {
+		return math.Abs(b.Z.Magnitude()-1) <= 1e-9 && nearV3(b.X.Cross(b.Y), b.Z) && nearV3(b.Y.Cross(b.Z), b.X)
+	}
+	for range 2000 {
+		z, y, v := vec(), vec(), vec()
+		b := BasisAlong(z, y)
+		if !square(b) || !nearV3(b.Z, z.Normalize()) || b.Y.Dot(y) <= 0 || math.Abs(b.X.Dot(y)) > 1e-9 {
+			t.Fatalf("the basis along %v with %v below is %+v", z, y, b)
+		}
+		if !nearV3(b.World(b.Local(v)), v) || !nearV3(b.Local(b.World(v)), v) || !nearV3(b.World(Vec3{Z: 1}), b.Z) {
+			t.Fatalf("%v through %+v and back is %v, and from it %v", v, b, b.World(b.Local(v)), b.Local(b.World(v)))
+		}
+		angle := rng.Float64()*2*TwoPi - TwoPi
+		sin, cos := math.Sincos(angle)
+		tx, ty, tz := b.TurnX(angle), b.TurnY(angle), b.TurnZ(angle)
+		if tx.X != b.X || !nearV3(b.Local(tx.Y), Vec3{Y: cos, Z: sin}) || !square(tx) ||
+			ty.Y != b.Y || !nearV3(b.Local(ty.Z), Vec3{Z: cos, X: sin}) || !square(ty) ||
+			tz.Z != b.Z || !nearV3(b.Local(tz.X), Vec3{X: cos, Y: sin}) || !square(tz) {
+			t.Fatalf("%+v turned %v about its axes is %+v, %+v and %+v", b, angle, tx, ty, tz)
+		}
+		step := b
+		for range 1000 {
+			step = step.TurnY(angle / 1000).TurnX(0.001).TurnX(-0.001)
+		}
+		if !nearV3(step.X, ty.X) || !nearV3(step.Y, ty.Y) || !nearV3(step.Z, ty.Z) || BasisAlong(step.Z, step.Y) == (Basis3{}) {
+			t.Fatalf("%+v turned %v in a thousand steps is %+v, at once %+v", b, angle, step, ty)
+		}
+	}
+	for _, b := range []Basis3{BasisAlong(Vec3{}, Vec3{Y: 1}), BasisAlong(Vec3{Z: 1}, Vec3{}),
+		BasisAlong(Vec3{1, 2, 3}, Vec3{-2, -4, -6}), BasisAlong(Vec3{1, 2, 3}, Vec3{1, 2, 3 + 1e-10})} {
+		if b != (Basis3{}) {
+			t.Fatalf("a basis stands on nothing or on one line: %+v", b)
+		}
+	}
+	if b := BasisAlong(Vec3{Z: 5}, Vec3{Y: 2, Z: 7}); b != (Basis3{X: Vec3{X: 1}, Y: Vec3{Y: 1}, Z: Vec3{Z: 1}}) {
+		t.Fatalf("the basis along +z with +y below is %+v, not the world's axes", b)
+	}
+}
+
+// TestPerspectiveDividesByDepth: a point lands at its X and Y over its Z, times
+// the focal length; the ray back through that spot passes through the point; a
+// view's edge lands half its extent out; nothing at or behind the eye lands.
+func TestPerspectiveDividesByDepth(t *testing.T) {
+	focal := FocalLength(DegToRad(90), 80)
+	if x, _, ok := (Vec3{X: 7, Z: 7}).Perspective(focal); !ok || math.Abs(x-40) > 1e-9 {
+		t.Fatalf("the edge of a view 80 across lands %v out, want 40", x)
+	}
+	view, eye := BasisAlong(Vec3{1, 2, 3}, Vec3{Y: 1}).TurnZ(0.3), Vec3{4, -2, 7}
+	p := eye.Add(view.World(Vec3{3, -1.5, 6}))
+	x, y, ok := view.Local(p.Sub(eye)).Perspective(focal)
+	if !ok || math.Abs(x-20) > 1e-9 || math.Abs(y+10) > 1e-9 {
+		t.Fatalf("a point (3, -1.5) across and 6 ahead lands at (%v, %v), want (20, -10)", x, y)
+	}
+	if ray := view.World(Vec3{x, y, focal}); ray.Cross(p.Sub(eye)).Magnitude() > 1e-9 || ray.Dot(p.Sub(eye)) <= 0 {
+		t.Fatalf("the ray %v through (%v, %v) misses the point %v ahead", ray, x, y, p.Sub(eye))
+	}
+	for _, z := range []float64{0, math.Copysign(0, -1), -3, math.NaN()} {
+		if x, y, ok := (Vec3{1, 1, z}).Perspective(focal); ok || x != 0 || y != 0 {
+			t.Fatalf("a point %v ahead lands at (%v, %v)", z, x, y)
+		}
+	}
 }
 
 // TestThreeAxesInOnePlaneAreTwo: a vector with no depth turns about z, mirrors
