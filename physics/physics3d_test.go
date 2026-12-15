@@ -161,6 +161,14 @@ func TestReflectAxis(t *testing.T) {
 	if ReflectAxis(&pos, &vel, 0, 10, 1) {
 		t.Fatal("in-range value reported a reflection")
 	}
+
+	k := Kinetic3D{Pos: v3(-5, 15, 5), Vel: v3(-3, 3, 3)}
+	if !ReflectAxes3D(&k, v3(0, 0, 0), v3(10, 10, 10), 0.5) || k.Pos != v3(0, 10, 5) || k.Vel != v3(1.5, -1.5, 3) {
+		t.Fatalf("a body past two of its three bounds is held at %v moving %v", k.Pos, k.Vel)
+	}
+	if ReflectAxes3D(&k, v3(0, 0, 0), v3(10, 10, 10), 0.5) {
+		t.Fatal("a body within its bounds reported a reflection")
+	}
 }
 
 func TestVec3NormalizeUnit(t *testing.T) {

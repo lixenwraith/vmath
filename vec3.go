@@ -76,6 +76,15 @@ func (v Vec3) Rotate(axis Vec3, angleRad float64) Vec3 {
 	return Vec3{v.X*cos + c.X*sin + axis.X*k, v.Y*cos + c.Y*sin + axis.Y*k, v.Z*cos + c.Z*sin + axis.Z*k}
 }
 
+// RotateSinCos is Rotate by an angle given as its sine and cosine: exact with
+// math.Sincos's, where the table snaps an angle to a 1,024th of a turn, and one
+// pair turns many vectors
+func (v Vec3) RotateSinCos(axis Vec3, sin, cos float64) Vec3 {
+	c := axis.Cross(v)
+	k := axis.Dot(v) * (1.0 - cos)
+	return Vec3{v.X*cos + c.X*sin + axis.X*k, v.Y*cos + c.Y*sin + axis.Y*k, v.Z*cos + c.Z*sin + axis.Z*k}
+}
+
 // ClampMagnitude scales v down to maxMag if it is longer
 func (v Vec3) ClampMagnitude(maxMag float64) Vec3 {
 	if v.MagnitudeSq() <= maxMag*maxMag {
@@ -89,4 +98,15 @@ func (v Vec3) ClampMagnitude(maxMag float64) Vec3 {
 func (v Vec3) DampDt(factor, dt float64) Vec3 {
 	decay := Clamp(1.0-(1.0-factor)*dt, 0.0, 1.0)
 	return Vec3{v.X * decay, v.Y * decay, v.Z * decay}
+}
+
+// Perspective is where v, in a viewer's axes with Z ahead, lands on a screen focal
+// ahead of the eye: its X and Y over its Z, times focal, with nothing at or behind
+// the eye seen. The ray back through that spot is Basis3.World of {x, y, focal}.
+func (v Vec3) Perspective(focal float64) (x, y float64, ok bool) {
+	if !(v.Z > 0) {
+		return 0, 0, false
+	}
+	s := focal / v.Z
+	return v.X * s, v.Y * s, true
 }

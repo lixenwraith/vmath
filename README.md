@@ -4,9 +4,9 @@ float64 math for simulations on a grid of cells, and the physics of point masses
 moving over it. Pure Go on the standard library alone, deterministic, and free of
 allocation on its per-tick paths.
 
-- `vmath`: cells and regions, 2D and 3D vectors, table trigonometry, ellipses and
-  arcs, cell walks, rays and shadowcasting, seeded random streams, hashing and
-  integer rate ramps.
+- `vmath`: cells and regions, 2D and 3D vectors, a viewer's basis and
+  perspective, table trigonometry, ellipses and arcs, cell walks, rays and
+  shadowcasting, seeded random streams, hashing and integer rate ramps.
 - `vmath/physics`: a point mass's state and its integration, bounds and swept wall
   bounces, drag, steering and homing, collision impulses, orbits and n-body forces.
   It imports the standard library and `vmath` alone.
@@ -39,6 +39,10 @@ Go 1.27.4 or newer; no dependencies.
   named `…3` or `…3D` or a method of `Vec3` (`Point3`, `Line3`, `Integrate3D`,
   `Vec3.Rotate`), and held to one plane answers as the flat form does, within
   rounding and the two partings [design §4](doc/design.md#4-twins) names.
+- A `Basis3` is three unit axes at right angles, X cross Y being Z. A viewer's X
+  runs right, its Y down and its Z ahead, as a cell's column, row and layer do, so
+  `Perspective` lands a point on its screen with no flip and in one unit both
+  ways: `Aspect.FromCircular` makes the y rows.
 - `Aspect` is a cell's width over its height. Geometry is authored at
   `RefAspect`, 0.5 for a terminal cell, and its vertical extents scale through it.
 - Randomness enters as a `*FastRand` the caller owns and walls as callbacks:
@@ -56,7 +60,9 @@ Go 1.27.4 or newer; no dependencies.
   - Table sizes: `LUTSize` (1024), `LUTMask`, `ExpLUTSize` (256), `ExpLUTMaxInput`
     (512), `ExpLUTDecayK` (30), `EllipseSampleCount` (64).
   - Mixing: `Golden64` (SplitMix64's increment), `FNVOffset64`, `FNVPrime64`.
-- Scalars: `Lerp`, `Clamp`, `Sign`, `IntAbs`, `DegToRad`, `RadToDeg`.
+- Scalars: `Lerp`, `Clamp`, `Sign`, `IntAbs`, `DegToRad`, `RadToDeg`; `Smoothstep`
+  (0 to 1 between two values, level at both); `DecayDt` (e^(−rate·dt), the share a
+  decay leaves after a step of any length).
 - Tables: `Sin` and `Cos` read a 1,024-bin table at the angle's bin, floored;
   `Atan2(dy, dx)` reduces to an octant table; `ExpDecay(n)` is e^(−n/30)
   interpolated over [0, 512] and held past it. The tables are `SinLUT`, `CosLUT`,
@@ -66,7 +72,14 @@ Go 1.27.4 or newer; no dependencies.
   (turned +90°), `RotateVector` (by the table), `Reflect` (off a unit normal).
 - 3D vectors, `Vec3`, by its methods: `Add`, `Sub`, `Scale`, `Dot`, `Cross`,
   `Magnitude`, `MagnitudeSq`, `Normalize`, `ClampMagnitude`, `Lerp`, `Reflect`,
-  `Rotate` (about a unit axis by the right hand, by the table), `DampDt`.
+  `Rotate` (about a unit axis by the right hand, by the table), `RotateSinCos`
+  (the same turn by a sine and cosine, exact with `math.Sincos`'s), `DampDt`,
+  `Perspective` (a point in a viewer's axes onto its screen, by a focal length).
+- Bases: `Basis3`, three unit axes at right angles: `BasisAlong` (Z along one
+  vector and Y toward another: a viewer's look, or a rounded basis squared),
+  `Local` and `World` (a vector's parts along the axes, and back), `TurnX`, `TurnY`
+  and `TurnZ` (about its own axis by the right hand, exact). `FocalLength`: how far
+  ahead a screen stands for a field of view to span an extent.
 - Cells and regions
   - `Point`, `Point3`: `Add`, `Sub`, `Center`, `Point.Layer`, `Point3.Flat`;
     `PointAt`, `PointAt3`.
@@ -125,7 +138,7 @@ Go 1.27.4 or newer; no dependencies.
   cell bounds, both ends inclusive, landing past an edge on the edge cell's center
   with its velocity turned; `ReflectBoundsDampedX`/`Y` and `ReflectBounds3D`
   scale that velocity by a restitution; `ReflectVelocityX`/`Y`; `ReflectAxis`
-  holds one coordinate to float bounds.
+  holds one coordinate to float bounds, and `ReflectAxes3D` a body's three.
 - Swept bounce: `IntegrateWithBounce` and `IntegrateWithBounce3D` move a body in
   up to 20 sub-steps of at most 0.45 cells (longer past 9 cells a step, and past
   20 able to jump a one-cell wall), an axis at a time, against its bounds and a

@@ -33,6 +33,10 @@ that proves wrong or that a document now states.
   in place through a pointer method and names its fields: `Line3` read 68 µs over
   the bench segments as arrays stepped by value, 106 as named fields by value and
   10 as named fields in place (`Advance`).
+- `Vec3.Rotate` standing on `RotateSinCos` keeps its bits, on twenty million
+  random inputs at both `GOAMD64` levels, but neither inlines, the formula costing
+  121 against a budget of 80, and the second call reads 3 to 4% slower, 0.2 ns a
+  turn: each keeps the formula.
 - An `Append…` form leaks `dst` only to its result, so a caller's `var buf [N]T`
   passed as `buf[:0]` stays on its stack, which `-gcflags=-m` printing no
   `moved to heap` confirms. Growing a slice once and writing each element in place

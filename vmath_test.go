@@ -20,6 +20,12 @@ func TestScalarHelpers(t *testing.T) {
 	if Sign(-5) != -1 || Sign(0) != 0 || Sign(5) != 1 {
 		t.Error("Sign")
 	}
+	if Smoothstep(2, 6, 1) != 0 || Smoothstep(2, 6, 3) != 0.15625 || Smoothstep(2, 6, 4) != 0.5 || Smoothstep(2, 6, 7) != 1 || Smoothstep(6, 2, 3) != 0.84375 {
+		t.Error("Smoothstep")
+	}
+	if whole, cut := DecayDt(3, 0.75), DecayDt(3, 0.5)*DecayDt(3, 0.25); DecayDt(3, 0) != 1 || math.Abs(whole-math.Exp(-2.25)) > 1e-15 || math.Abs(whole-cut) > 1e-15 {
+		t.Errorf("DecayDt over 0.75 s = %v, in two steps %v", whole, cut)
+	}
 }
 
 // A ramp covers the area under its rate, alike in one step or many, and holds its end

@@ -1,8 +1,8 @@
 // Package vmath is float64 math for simulation on a grid of cells, on the standard
-// library only: constants, scalar math, LUT trigonometry, 2D and 3D vectors,
-// ellipses and arcs, cell walks, rays and shadowcasting, seeded randomness, hashing
-// and integer rate ramps. Point and Area hold cell indices; Point.Center is the
-// sanctioned cell-to-precise conversion, adding the half-cell offset.
+// library only: constants, scalar math, LUT trigonometry, 2D and 3D vectors, a
+// viewer's basis, ellipses and arcs, cell walks, rays and shadowcasting, seeded
+// randomness, hashing and integer rate ramps. Point and Area hold cell indices;
+// Point.Center is the sanctioned cell-to-precise conversion, adding the half cell.
 package vmath
 
 import "math"

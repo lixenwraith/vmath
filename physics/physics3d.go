@@ -165,3 +165,12 @@ func ReflectAxis(pos, vel *float64, lo, hi, restitution float64) bool {
 	}
 	return false
 }
+
+// ReflectAxes3D holds a body to the float bounds lo..hi, an axis at a time as
+// ReflectAxis holds one coordinate, returns true if any reflected
+func ReflectAxes3D(k *Kinetic3D, lo, hi vmath.Vec3, restitution float64) bool {
+	rx := ReflectAxis(&k.Pos.X, &k.Vel.X, lo.X, hi.X, restitution)
+	ry := ReflectAxis(&k.Pos.Y, &k.Vel.Y, lo.Y, hi.Y, restitution)
+	rz := ReflectAxis(&k.Pos.Z, &k.Vel.Z, lo.Z, hi.Z, restitution)
+	return rx || ry || rz
+}

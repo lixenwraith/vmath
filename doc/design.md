@@ -79,6 +79,11 @@ choices. The [README](../README.md) maps the API.
   that octant and maps the angle back.
 - `ExpDecayLUT` holds e^(−x/30) at 256 points over [0, 512]; `ExpDecay`
   interpolates between two and holds the last past the range.
+- A bin is 0.35°, coarser than a path's bend a step or a slow turn that must add
+  up, so three forms compute: `Vec3.RotateSinCos` takes the sine and cosine, exact
+  with `math.Sincos`'s and one pair for many vectors; `Basis3`'s turns call
+  `math.Sincos`; and `DecayDt` is `math.Exp`, exact at any step where the linear
+  drags hold for a short one.
 
 ## 4. Twins
 
@@ -99,6 +104,11 @@ choices. The [README](../README.md) maps the API.
 - A new twin takes the suffix its elders carry (`Integrate3D`, `ApplyHoming3D`)
   and stands on the flat form's scalar helper where there is one
   (`HomingProfile.arrival`, `impulseMagnitude`, `reflectCell`, `bounceSteps`).
+- Through a volume only: `Vec3.Cross`, `Basis3`, `Perspective` and `FocalLength`.
+  A basis's turn rotates two of its axes in the plane they span, as the flat
+  `x·cos − y·sin, x·sin + y·cos` does, and leaves the third its bits;
+  `ReflectAxes3D` stands on `ReflectAxis`, which a flat body calls an axis at a
+  time.
 - Flat only, for want of a use: the arcs, `Ray`, `Octants`, `ShadowCast`,
   `Centroid`, `EllipseAlpha`, a depth in `Aspect`, and a corner diagonal's scale
   (1/√3 beside the 1/√2 of `DiagonalNum`/`DiagonalDen`).

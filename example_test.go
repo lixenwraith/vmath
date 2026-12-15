@@ -53,3 +53,18 @@ func ExampleHash64() {
 	fmt.Printf("%#x\n", vmath.NewHash64().Text("row 1").Word(7).Sum64())
 	// Output: 0xcd846f93421c6209
 }
+
+// A viewer looks along +X with the world's +Y below, so its right is -Z. A point
+// ahead, to its right and below lands right of and below the screen's middle, and
+// one twice as far along the same ray on the same spot.
+func ExampleBasisAlong() {
+	view, eye := vmath.BasisAlong(vmath.Vec3{X: 1}, vmath.Vec3{Y: 1}), vmath.Vec3{X: 2, Y: 3, Z: 4}
+	focal := vmath.FocalLength(vmath.DegToRad(90), 80)
+	for _, p := range []vmath.Vec3{{X: 12, Y: 5, Z: 1}, {X: 22, Y: 7, Z: -2}} {
+		x, y, _ := view.Local(p.Sub(eye)).Perspective(focal)
+		fmt.Printf("%.0f %.0f\n", x, y)
+	}
+	// Output:
+	// 12 8
+	// 12 8
+}

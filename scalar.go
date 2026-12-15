@@ -31,6 +31,21 @@ func Clamp(v, lo, hi float64) float64 {
 	return v
 }
 
+// Smoothstep eases from 0 at lo to 1 at hi and holds either past it, level at
+// both ends: 3t² − 2t³ of x's share of the way
+func Smoothstep(lo, hi, x float64) float64 {
+	t := Clamp((x-lo)/(hi-lo), 0, 1)
+	return t * t * (3 - 2*t)
+}
+
+// DecayDt is e^(−rate·dt), the share left after dt seconds of a decay at rate a
+// second: exact at any step, where a linear drag and DampDt hold well under
+// 1/rate. Lerp(a, b, 1−DecayDt(rate, dt)) eases a toward b alike however the time
+// is cut into steps.
+func DecayDt(rate, dt float64) float64 {
+	return math.Exp(-rate * dt)
+}
+
 // Sign returns -1.0, 0.0, or 1.0
 func Sign(x float64) float64 {
 	if x < 0 {
