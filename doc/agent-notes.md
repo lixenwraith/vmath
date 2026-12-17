@@ -23,9 +23,16 @@ that proves wrong or that a document now states.
 - `GOOS=js GOARCH=wasm go test` runs under node with `$(go env GOROOT)/lib/wasm`
   on `PATH`, but a container's environment overflows its argument limit: run it
   under `env -i` with `HOME`, `PATH` and `GOCACHE` alone.
+- Whether a build fuses is probed with a multiply-add of a `//go:noinline`
+  function's arguments (`fuses`): amd64 folds a package variable's load into its
+  `MULSD`, a form that never fuses at v3. Ubuntu's `qemu-user-static` runs an
+  arm64 or riscv64 test binary here (`qemu-aarch64-static w.test`), fused as the
+  hardware fuses.
 
 ## Measuring
 
+- `GODEBUG=inittrace=1` prints each package's init: its time, bytes and
+  allocations.
 - A benchmark that feeds a pure function constants measures nothing: the call
   folds at compile time, and a sine fed a constant read 0.9 ns where, in the same
   build, one fed a variable read 5.5. Feed package variables, and read a loop over
