@@ -69,7 +69,7 @@ Go 1.27.4 or newer; no dependencies.
   a step, as a tone's is, whose floored steps would be heard. `Atan2(dy, dx)`
   reduces to an octant table; `ExpDecay(n)` is e^(−n/30) interpolated over
   [0, 512] and held past it. The tables are `SinLUT`, `CosLUT`, `Atan2LUT` and
-  `ExpDecayLUT`.
+  `ExpDecayLUT`, written out, so every target reads the same entries.
 - 2D vectors, as `x, y` pairs: `Magnitude`, `MagnitudeSq`, `Normalize2D` (zero
   stays zero), `ClampMagnitude`, `ScaleVector`, `DotProduct`, `Perpendicular`
   (turned +90°), `RotateVector` (by the table), `Reflect` (off a unit normal).

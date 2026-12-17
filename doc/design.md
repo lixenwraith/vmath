@@ -26,7 +26,7 @@ choices. The [README](../README.md) maps the API.
 ## 2. Determinism
 
 - A result depends on the arguments alone: no clock, no global random stream, no
-  map's order, no goroutine. The package state is the tables `init` fills, and
+  map's order, no goroutine. The package state is the tables, written out, and
   `Octants` and `CellFootprint`, which no function reads.
 - Within one build on one architecture, the same inputs give the same bits, so a
   caller may keep a result as simulation state and replay it. Changing a result is
@@ -51,6 +51,20 @@ choices. The [README](../README.md) maps the API.
 
 ## 3. Tables
 
+- The tables are written out in `lut_table.go` as amd64 computes them unfused,
+  below `GOAMD64=v3`, and `go generate` writes them again there
+  (`TestTheTablesHoldTheirFormulas -update`). Built at a start they took 36 to
+  76 µs and gave a target entries of its own, each an ulp from amd64's:
+
+  ```
+                       Sin  Cos  Atan2  ExpDecay
+  GOAMD64=v3             9    9     20         0
+  arm64, riscv64         9   10     20        34
+  386, arm, js/wasm      0    0      0        34
+  ```
+
+  `math.Exp` on amd64 takes a path of its own on a CPU with AVX and FMA, so two
+  amd64 machines could build two ExpDecay tables as well.
 - `SinLUT` and `CosLUT` hold `math.Sin` and `math.Cos` at `TwoPi*i/LUTSize`, 1,024
   bins a turn. `Sin`, `Cos`, `RotateVector` and `Vec3.Rotate` read the bin at the
   floor of the angle's bin index (`lutIndex`), a rotation once for both.

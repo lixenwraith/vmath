@@ -5,13 +5,9 @@ import (
 	"math/bits"
 )
 
-var (
-	// Float64 look-up tables avoid per-call transcendental calculations.
-	SinLUT      [LUTSize]float64
-	CosLUT      [LUTSize]float64
-	Atan2LUT    [LUTSize]float64
-	ExpDecayLUT [ExpLUTSize]float64
-)
+// The tables are written out in lut_table.go, so every target reads one set of
+// entries and a start computes none.
+//go:generate go test -run ^TestTheTablesHoldTheirFormulas$ -update
 
 const (
 	// radToIndex is a precalculated multiplier to convert radians to a LUT index
@@ -26,23 +22,6 @@ const (
 	roundBias = 0x1.8p52
 	roundExp  = 0x433
 )
-
-func init() {
-	for i := range LUTSize {
-		rad := 2.0 * math.Pi * float64(i) / float64(LUTSize)
-		SinLUT[i] = math.Sin(rad)
-		CosLUT[i] = math.Cos(rad)
-
-		// Atan2 LUT maps ratio [0,1] to angle [0, π/4]
-		ratio := float64(i) / float64(LUTMask)
-		Atan2LUT[i] = math.Atan(ratio)
-	}
-
-	for i := range ExpLUTSize {
-		x := float64(i) * float64(ExpLUTMaxInput) / float64(ExpLUTSize-1)
-		ExpDecayLUT[i] = math.Exp(-x / ExpLUTDecayK)
-	}
-}
 
 // lutIndex is the table bin angleRad lies in: its floor, so a negative angle
 // takes the bin before it. Where the floor is checked it truncates and steps
