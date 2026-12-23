@@ -69,13 +69,13 @@ Go 1.27.5 or newer; no dependencies.
 - Scalars: `Lerp`, `Clamp`, `Sign`, `IntAbs`, `DegToRad`, `RadToDeg`; `Smoothstep`
   (0 to 1 between two values, level at both); `DecayDt` (e^(−rate·dt), the share a
   decay leaves after a step of any length).
-- Tables: `Sin` and `Cos` read a 1,024-bin table at the angle's bin, floored,
-  which suits cells on a grid; `SinLerp` and `CosLerp` read between its bins,
-  within 5e-6 of `math.Sin` and NaN past 2^51 bins, for an angle turned a little
-  a step, as a tone's is, whose floored steps would be heard. `Atan2(dy, dx)`
-  reduces to an octant table; `ExpDecay(n)` is e^(−n/30) interpolated over
-  [0, 512] and held past it. The tables are `SinLUT`, `CosLUT`, `Atan2LUT` and
-  `ExpDecayLUT`, written out, so every target reads the same entries.
+- Tables: `Sin` and `Cos` read a 1,024-bin table at the angle's bin, floored, which
+  suits cells on a grid; `SinLerp` and `CosLerp` read between its bins, within 5e-6
+  of `math.Sin` and NaN past 2^51 bins, for an angle turned a little a step, as a
+  tone's is, whose floored steps would be heard. `Atan2(dy, dx)` reduces to an
+  octant table, NaN for a NaN; `ExpDecay(n)` is e^(−n/30) interpolated over [0, 512]
+  and held past it. The tables are `SinLUT`, `CosLUT`, `Atan2LUT` and `ExpDecayLUT`,
+  written out, so every target reads the same entries.
 - 2D vectors, as `x, y` pairs: `Magnitude`, `MagnitudeSq`, `Normalize2D` (zero
   stays zero), `ClampMagnitude`, `ScaleVector`, `DotProduct`, `Perpendicular`
   (turned +90°), `RotateVector` (by the table), `Reflect` (off a unit normal).
@@ -117,7 +117,8 @@ Go 1.27.5 or newer; no dependencies.
     Bresenham term, both ends included: `Next` (`Line3.Advance` in place), `X` and
     `Y` or `Point`, `AtEnd`, `Steps`.
   - `GridTraverser` and `GridTraverser3` (`NewGridTraverser`, `NewGridTraverser3`):
-    every cell a float segment passes, by a DDA: `Next`, `Pos`.
+    every cell a float segment passes, by a DDA: `Next`, `Pos`. One with an end
+    that is a NaN, an infinity or past an int's range is its start's cell alone.
 - Rays and sight
   - `Ray`: a strip of cells from a cell along `(DX, DY)` for `Length` steps,
     `Near` cells either side of its line up to step `Knee` and `Far` past it:
@@ -143,11 +144,12 @@ Go 1.27.5 or newer; no dependencies.
   and `Kinetic3D` (`Pos`, `Vel`, `Accel`, each a `Vec3`); `GridPos`, `SetGridPos`.
 - Integration, semi-implicit Euler: `Integrate` and `Integrate3D` return the new
   cell; `IntegratePosition` and `IntegratePosition3D` ignore acceleration.
-- Bounds: `ReflectBoundsX`, `ReflectBoundsY` and `ReflectBounds` hold a body to
-  cell bounds, both ends inclusive, landing past an edge on the edge cell's center
-  with its velocity turned; `ReflectBoundsDampedX`/`Y` and `ReflectBounds3D`
-  scale that velocity by a restitution; `ReflectVelocityX`/`Y`; `ReflectAxis`
-  holds one coordinate to float bounds, and `ReflectAxes3D` a body's three.
+- Bounds: `ReflectBoundsX`, `ReflectBoundsY` and `ReflectBounds` hold a body to cell
+  bounds, both ends inclusive, landing past an edge, by any distance, on the edge
+  cell's center with its velocity turned; `ReflectBoundsDampedX`/`Y` and
+  `ReflectBounds3D` scale that velocity by a restitution; `ReflectVelocityX`/`Y`;
+  `ReflectAxis` holds one coordinate to float bounds, and `ReflectAxes3D` a body's
+  three.
 - Swept bounce: `IntegrateWithBounce` and `IntegrateWithBounce3D` move a body in
   up to 20 sub-steps of at most 0.45 cells (longer past 9 cells a step, and past
   20 able to jump a one-cell wall), an axis at a time, against its bounds and a

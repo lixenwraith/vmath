@@ -4,6 +4,8 @@ import "math"
 
 // GridTraverser implements a zero-allocation iterator for Supercover DDA grid
 // traversal. Declare it before the loop it runs, whose clause would copy it each turn.
+// A segment with an end that is a NaN, an infinity or past an int's range is its
+// start's cell alone.
 type GridTraverser struct {
 	currX, currY     int
 	targetX, targetY int
@@ -17,6 +19,9 @@ type GridTraverser struct {
 
 // NewGridTraverser creates a new iterator from (x1, y1) to (x2, y2) in float64 space
 func NewGridTraverser(x1, y1, x2, y2 float64) GridTraverser {
+	if !hasCell(x1) || !hasCell(y1) || !hasCell(x2) || !hasCell(y2) {
+		x2, y2 = x1, y1
+	}
 	fx, fy := math.Floor(x1), math.Floor(y1)
 	target := PointAt(x2, y2)
 	stepX, tMaxX, tDeltaX := traverseAxis(x1, fx, x2-x1)
@@ -26,6 +31,11 @@ func NewGridTraverser(x1, y1, x2, y2 float64) GridTraverser {
 		stepX: stepX, stepY: stepY, tMaxX: tMaxX, tMaxY: tMaxY, tDeltaX: tDeltaX, tDeltaY: tDeltaY,
 	}
 }
+
+// hasCell reports whether an int can name the cell a coordinate lies in. A NaN, an
+// infinity and what lies past an int's range convert to some other cell, which a walk
+// may never come to.
+func hasCell(v float64) bool { return v >= math.MinInt && v < -math.MinInt }
 
 // traverseAxis is one axis of a traversal from a, whose floor is given, over d: its
 // unit step, and the segment's parameter at its first cell boundary and from one
@@ -101,6 +111,9 @@ type GridTraverser3 struct {
 
 // NewGridTraverser3 creates a new iterator from a to b in float64 space
 func NewGridTraverser3(a, b Vec3) GridTraverser3 {
+	if !hasCell(a.X) || !hasCell(a.Y) || !hasCell(a.Z) || !hasCell(b.X) || !hasCell(b.Y) || !hasCell(b.Z) {
+		b = a
+	}
 	fx, fy, fz := math.Floor(a.X), math.Floor(a.Y), math.Floor(a.Z)
 	target := PointAt3(b)
 	stepX, tMaxX, tDeltaX := traverseAxis(a.X, fx, b.X-a.X)
@@ -238,8 +251,15 @@ func (r *Ray) Widen(near, far float64, aspect Aspect) {
 	default:
 		per = run / math.Abs(aspect.Circular(r.DY))
 	}
-	r.Near = max(roundInt((near*per-1)/2), 0)
-	r.Far = max(roundInt((far*per-1)/2), 0)
+	r.Near, r.Far = sideCells((near*per-1)/2), sideCells((far*per-1)/2)
+}
+
+// sideCells is side cells rounded, none for a count below one or that no int holds
+func sideCells(side float64) int {
+	if !hasCell(side) {
+		return 0
+	}
+	return max(roundInt(side), 0)
 }
 
 // Pace is the columns on screen a step along the ray covers
@@ -303,10 +323,10 @@ func (r Ray) Run(limit int, blocked func(x, y int) bool) int {
 var Octants = [8][2]int{{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}}
 
 // ShadowCast lights a wedge out from (x, y) along (dx, dy), one of the four axis
-// directions, up to reach cells: spread cells across for each cell along, either
-// side. A cell opaque reports is lit and shades what lies behind it, an open one is
-// lit where its middle is in sight: symmetric shadowcasting, so of two open cells,
-// each casting toward the other, either sees the other when it sees the first.
+// directions, up to reach cells: spread cells across for each along, either side, or
+// nothing for a spread no int holds. A cell opaque reports is lit and shades what lies
+// behind it, an open one is lit where its middle is in sight: symmetric shadowcasting,
+// so of two open cells, each casting toward the other, both see the other or neither.
 func ShadowCast(x, y, dx, dy int, spread float64, reach int, opaque func(x, y int) bool, lit func(x, y int)) {
 	// out marks a side where the cast over a whole quadrant runs on past the wedge:
 	// where that edge meets a cell boundary, the cell beyond is scanned but not lit,
@@ -315,6 +335,9 @@ func ShadowCast(x, y, dx, dy int, spread float64, reach int, opaque func(x, y in
 		depth            int
 		start, end       float64
 		outStart, outEnd bool
+	}
+	if !hasCell(spread) {
+		return // a row without end, or for a NaN of no cells
 	}
 	px, py := IntAbs(dy), IntAbs(dx)
 	slope := func(depth, col int) float64 { return float64(2*col-1) / float64(2*depth) }

@@ -34,9 +34,16 @@ choices. The [README](../README.md) maps the API.
   build with vectors gives the bits of one without ([§8](#8-vectors)).
 - Across architectures a float may differ: where a multiply fuses into an add
   (arm64, amd64 at `GOAMD64=v3`), two orders of one sum round apart, so programs
-  that compare their state are built at one level. An `int` is
-  32 bits on 386, so there an angle past about 1.3e7 radians or a coordinate past
-  2^31 converts out of range, and `math.Hypot` runs on the x87.
+  that compare their state are built at one level. An `int` is 32 bits on 386, so
+  there an angle past about 1.3e7 radians or a coordinate past 2^31 converts out of
+  range, and `math.Hypot` runs on the x87.
+- A NaN, an infinity and what lies past an int's range convert to an int of the
+  target's own choosing. Where that would hang, panic or land a body on the wrong
+  side, floats are compared before any converts: a body past its bounds by any
+  distance lands on the edge it passed, a NaN on the first (a bounce's bounds stay
+  short of an int's own ends); a bounce takes 20 sub-steps at any speed past the
+  cap; a grid walk with such an end is its start's cell alone, a cast so wide lights
+  nothing, and a ray so wide has no cells beside its line.
 - Random draws come from explicit `FastRand` streams. `DeriveSeed(root, label)`
   gives each consumer a stream of its own, so one that draws more never shifts
   another's draws; `State` and `SetState` carry a stream's position across a
@@ -49,7 +56,8 @@ choices. The [README](../README.md) maps the API.
   9,000 cells a call and 4,600 while easing, past which it wraps. Covered in
   parts, a span leaves the ramp where covering it at once does, but the rate a
   split reads is truncated: the distances differ by up to dt + 1
-  rate-nanoseconds, a millionth of a cell over a second.
+  rate-nanoseconds, a millionth of a cell over a second. A ramp decoded or built
+  with `Done` outside its span stands at the nearer end.
 
 ## 3. Tables
 
@@ -90,7 +98,9 @@ choices. The [README](../README.md) maps the API.
   A collision, which rotates once outside any loop, reads level at 9 ns.
 - Not built: the same truncation in `PointAt` reads a third faster alone, but its
   inline cost goes from 12 to 50, `physics.Integrate` (55 to 93) and three more
-  stop inlining, and a caller's loop over bodies reads 20 to 40% slower.
+  stop inlining, and a caller's loop over bodies reads 20 to 40% slower. Truncating
+  from zero up alone costs 28 and stops none, and vif's ticks read level to 4%
+  slower.
 - `SinLerp` and `CosLerp` read between the bins: the nearest bin's entries,
   stepped through the angle left over, r, as sin b + r·cos b and cos b − r·sin b.
   Half a bin out the step misses by r²/2, 4.7e-6, and what it adds beside a tone
@@ -119,14 +129,15 @@ choices. The [README](../README.md) maps the API.
   int64's range to the target's conversion; from the floor, 2.35. The bias with
   no check of the exponent: past 2^52 bins its rest can reach 2^50 bins.
 - `Atan2LUT` holds the angle of each ratio in [0, 1]; `Atan2` reduces a vector to
-  that octant and maps the angle back.
+  that octant and maps the angle back. Two infinities lie on the diagonal between
+  them, and a NaN gives a NaN.
 - `ExpDecayLUT` holds e^(−x/30) at 256 points over [0, 512]; `ExpDecay`
   interpolates between two and holds the last past the range.
 - `NormalizeAngle` returns an angle already in the turn as it is, inlined. One of 4
   or more either way, below 2^66, is a whole number of 2^-50, as 2π is, so its rest
   is the remainder of a 128-bit integer division: `math.Mod`'s bits, without that
-  loop's pass for every halving (`BenchmarkNormalizeAngle`: in the turn 9.0 to 1.9 ns, a turn out 20 to
-  5.3, a Unix clock's seconds 124 to 5.1).
+  loop's pass for every halving (`BenchmarkNormalizeAngle`: in the turn 9.0 to
+  1.9 ns, a turn out 20 to 5.3, a Unix clock's seconds 124 to 5.1).
 - Not built: `Atan2` on one lookup for both octants, 10% faster summed and 11 to 18%
   slower where the next step waits on it; `CosLUT` read from `SinLUT` a quarter turn
   on, 8 KB for 645 of its 1,024 entries up to 6e-16 away.
@@ -154,8 +165,8 @@ choices. The [README](../README.md) maps the API.
   twice.
 - A new twin takes the suffix its elders carry (`Integrate3D`, `ApplyHoming3D`)
   and stands on the flat form's scalar helper where there is one
-  (`HomingProfile.arrival`, `impulseMagnitude`, `reflectCell`, `bounceSteps`,
-  `cellOf`).
+  (`HomingProfile.arrival`, `impulseMagnitude`, `reflectCell`, `edgeCell`,
+  `bounceSteps`, `cellOf`).
 - Through a volume only: `Vec3.Cross`, `Basis3`, `Perspective` and `FocalLength`.
   A basis's turn rotates two of its axes in the plane they span, as the flat
   `x·cos − y·sin, x·sin + y·cos` does, and leaves the third its bits;
@@ -170,8 +181,8 @@ choices. The [README](../README.md) maps the API.
 - `Line` steps by the integer Bresenham error term: it starts at dx−dy and,
   doubled, steps x above −dy and y below dx, the same rule in every octant, so a
   walk and its reverse can part on a tie. Its state is eight `int32`s in four
-  pairs, the shape the compiler keeps in registers, and `Next` returns the walk one
-  cell on.
+  pairs, the shape the compiler keeps in registers, so a span stays under 700
+  million cells (`Line3`'s under 2^30), and `Next` returns the walk one cell on.
 - `Line3` steps the axis of the longest span every cell and each other axis when
   its error term, started at twice its span less the longest, stands above zero;
   in one plane it walks the cells `Line` does. Its axes are kept from the longest
@@ -184,7 +195,8 @@ choices. The [README](../README.md) maps the API.
   axis that reaches the target's cell stops. `GridTraverser3` steps each axis
   short of the target unless another short of it crosses sooner, so in one plane
   it visits the cells `GridTraverser` does. A walk of a few cells is mostly its
-  start, which floors each coordinate once and takes its way by a conditional move.
+  start, which floors each coordinate once and takes its way by a conditional move;
+  looking there for an end in no cell costs it one to two nanoseconds.
 - `Ray` answers a step at a time. `Center` and `Cell` inline over a function of the
   fields they read, as the 64-byte receiver was copied each step, and round by
   adding the float64 under a half and truncating, `math.Round`'s integer on every
@@ -222,7 +234,9 @@ choices. The [README](../README.md) maps the API.
   controller owns.
 - A bound is the first and last cell a body may hold, both inclusive: a position
   past one lands on that edge cell's center with its velocity turned
-  (`reflectCell`).
+  (`reflectCell`). It is compared as a float, which needs no floor: a particle's
+  integration and two damped bounds went from 8.6 to 6.5 ns, over 1,024 bodies at
+  the default `GOAMD64`, and read level at v3, whose floor is one instruction.
 - The swept bounce applies acceleration once for the whole step, before it counts
   sub-steps, so the velocity a step reaches never depends on how many the
   anti-tunneling took. Sub-steps hold each move within 0.45 cells, up to 20 of
@@ -236,13 +250,13 @@ choices. The [README](../README.md) maps the API.
   skip a thin wall walks a `Line` or a `GridTraverser` rather than trusting the cell
   it ends in.
 - Homing pulls toward the target at the profile's acceleration and drags a body
-  running over its cruise speed, the drag clamped so it never overshoots. Within
-  the arrival radius the acceleration ramps down to `ArrivalAccelMin`, the drag
-  up by `ArrivalDragBoost`, and the cruise speed to zero, without which a body
-  circles its target at cruise forever. Inside the dead zone (0.5 cells unset),
-  a body slower than 0.5 cells a second snaps onto the target and stops, unless
-  an external acceleration acts on it: the snap would cancel a steady field such
-  as wind every step.
+  running over its cruise speed, the drag clamped so it never overshoots. Within the
+  arrival radius the acceleration ramps down to `ArrivalAccelMin`, the drag up by
+  `ArrivalDragBoost` times itself, and the cruise speed to zero, without which a
+  body circles its target at cruise forever. Inside the dead zone (0.5 cells unset),
+  a body slower than 0.5 cells a second snaps onto the target and stops, unless an
+  external acceleration acts on it: the snap would cancel a steady field such as
+  wind every step.
 - A constant pull with nothing damping the sideways velocity is an orbit, not an
   approach: it sustains a radius of cruise² / acceleration, and the overspeed drag
   never breaks it, as a body circling at its cruise speed is never over it. A
@@ -253,12 +267,17 @@ choices. The [README](../README.md) maps the API.
   `ImpulseMin` and `ImpulseMax` and scaled by `MassRatio`, its direction turned
   within `AngleSpread` either way; it adds to the velocity or replaces it. An
   offset hit on a multi-cell body blends in a push away from the hit cell by
-  `OffsetInfluence`. A nil stream draws nothing: the minimum size, no spread. Given
-  no direction, a profile's collision pushes along +X, as a soft collision of two
-  bodies on one cell does; the bare `CollisionImpulse` returns none.
+  `OffsetInfluence`, and where the two cancel the impact keeps its direction. A nil
+  stream draws nothing: the minimum size, no spread. Given no direction, a profile's
+  collision pushes along +X, as a soft collision of two bodies on one cell does; the
+  bare `CollisionImpulse` returns none.
 - Orbits: insertion at the circular speed √(attraction·radius) along the tangent,
-  attraction toward the center, damping of the radial speed alone, which
-  circularizes, and a spring toward a target radius.
+  or none on the axis a volume's turns about, attraction toward the center, damping
+  of the radial speed alone, which circularizes, and a spring toward a target radius.
+- Two directions that cancel, and a cross product along one line, leave rounding
+  rather than zero, and normalizing it makes a full-sized push of it. Such a vector
+  is told first (`residue`): no part of it is past `RoundingMargin` of the size of
+  what canceled.
 - Bodies on `Vec3`: inverse-square gravity with the distance clamped at a cell; a
   linear repulsion inside a radius; an elastic collision along the line of centers
   with a restitution; and separation of overlapping spheres by mass share, with a

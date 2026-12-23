@@ -144,7 +144,8 @@ func CollisionImpulse(
 }
 
 // OffsetCollisionImpulse returns the impulse for a hit at offset from the target's
-// anchor: dir blended with the push away from the hit point, for multi-cell bodies
+// anchor: dir blended with the push away from the hit point, for multi-cell bodies,
+// or dir alone where the two cancel
 func OffsetCollisionImpulse(
 	dirX, dirY float64,
 	offsetX, offsetY int,
@@ -164,10 +165,13 @@ func OffsetCollisionImpulse(
 		offDirX, offDirY := vmath.Normalize2D(float64(-offsetX), float64(-offsetY))
 
 		inv := 1.0 - offsetInfluence
-		baseX = baseX*inv + offDirX*offsetInfluence
-		baseY = baseY*inv + offDirY*offsetInfluence
+		blendX := baseX*inv + offDirX*offsetInfluence
+		blendY := baseY*inv + offDirY*offsetInfluence
 
-		baseX, baseY = vmath.Normalize2D(baseX, baseY)
+		// Two that cancel leave rounding for a direction, so the impact's own stands
+		if math.Abs(blendX) > vmath.RoundingMargin || math.Abs(blendY) > vmath.RoundingMargin {
+			baseX, baseY = vmath.Normalize2D(blendX, blendY)
+		}
 	}
 
 	if a := randSpread(angleSpread, rng); a != 0 {
@@ -288,7 +292,9 @@ func OffsetCollisionImpulse3D(
 	}
 	if offsetInfluence > 0 && offset != (vmath.Point3{}) {
 		away := vmath.Vec3{X: float64(-offset.X), Y: float64(-offset.Y), Z: float64(-offset.Z)}.Normalize()
-		base = base.Lerp(away, offsetInfluence).Normalize()
+		if blend := base.Lerp(away, offsetInfluence); !residue(blend, 1) {
+			base = blend.Normalize()
+		}
 	}
 	base = spread3D(base, angleSpread, rng)
 	return base.Scale(impulseMagnitude(magnitudeMin, magnitudeMax, massRatio, rng))

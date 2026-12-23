@@ -3,7 +3,8 @@ package vmath
 // Line walks a segment's cells one step at a time, start and end included, by the
 // integer Bresenham error term: it starts at dx-dy and, doubled, steps x above -dy and
 // y below dx, the same rule in every octant. A walk and its reverse can part on a tie.
-// Its state is eight int32s in four pairs, the shape the compiler keeps in registers.
+// Its state is eight int32s in four pairs, the shape the compiler keeps in registers,
+// so its cells are an int32's and its spans under 700 million, Line3's under 2^30.
 type Line struct {
 	cell, step, span linePair // the current cell, the unit step and the extent
 	walk             lineWalk

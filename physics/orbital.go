@@ -87,10 +87,15 @@ func OrbitalEquilibrium(dx, dy, targetRadius, stiffness float64) (ax, ay float64
 
 // OrbitalInsert3D returns the velocity for circular orbit insertion at d from
 // the center, turning about axis by the right hand: about z as OrbitalInsert
-// with counterClockwise false. Zero where d is, or lies along the axis.
+// with counterClockwise false. Zero where d is, or lies along the axis, where what is
+// left of the cross product is rounding.
 func OrbitalInsert3D(d, axis vmath.Vec3, attraction float64) vmath.Vec3 {
-	tangent := axis.Cross(d).Normalize()
-	return tangent.Scale(OrbitalVelocity(attraction, d.Magnitude()))
+	tangent := axis.Cross(d)
+	size := func(v vmath.Vec3) float64 { return math.Abs(v.X) + math.Abs(v.Y) + math.Abs(v.Z) }
+	if residue(tangent, size(axis)*size(d)) {
+		return vmath.Vec3{}
+	}
+	return tangent.Normalize().Scale(OrbitalVelocity(attraction, d.Magnitude()))
 }
 
 // OrbitalAttraction3D returns linear acceleration toward center for orbital motion

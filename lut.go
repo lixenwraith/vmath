@@ -80,7 +80,7 @@ func CosLerp(angleRad float64) float64 {
 	return CosLUT[i] - SinLUT[i]*r
 }
 
-// Atan2 returns angle in [0, 2π) for (dy, dx) using LUT.
+// Atan2 returns angle in [0, 2π) for (dy, dx) using LUT, and NaN for a NaN.
 // The octant reduction keeps the lookup table compact.
 func Atan2(dy, dx float64) float64 {
 	if dx == 0 && dy == 0 {
@@ -90,17 +90,21 @@ func Atan2(dy, dx float64) float64 {
 	adx := math.Abs(dx)
 	ady := math.Abs(dy)
 
+	// A ratio is a NaN for two infinities, which compare equal and lie on the diagonal,
+	// and for a NaN, which compares as neither
 	var baseAngle float64
 	if adx >= ady {
-		if adx == 0 {
-			baseAngle = 0
-		} else {
-			idx := int((ady / adx) * float64(LUTMask))
-			baseAngle = Atan2LUT[idx]
+		ratio := ady / adx
+		if !(ratio <= 1) {
+			ratio = 1
 		}
+		baseAngle = Atan2LUT[int(ratio*float64(LUTMask))]
 	} else {
-		idx := int((adx / ady) * float64(LUTMask))
-		baseAngle = (math.Pi / 2.0) - Atan2LUT[idx]
+		ratio := adx / ady
+		if !(ratio <= 1) {
+			return dx + dy
+		}
+		baseAngle = (math.Pi / 2.0) - Atan2LUT[int(ratio*float64(LUTMask))]
 	}
 
 	// Map back to correct quadrant

@@ -27,9 +27,9 @@ func (s BounceStats) Hit() bool { return s.WallCollisions != 0 || s.BoundaryRefl
 
 // IntegrateWithBounce integrates k over dt seconds in sub-steps, bouncing off its
 // bounds and off walls. headerOffset runs from the top-left of the collision box
-// checkWall is asked about to the position's cell; the bounds are the first and
-// last cells, both inclusive, the position may hold; restitution is the speed a
-// bounce off either keeps (1 elastic, 0 sticky). Returns the cell and the contacts.
+// checkWall is asked about to the position's cell; the bounds are the first and last
+// cells, both inclusive, it may hold, short of an int's own ends; restitution is the
+// speed a bounce keeps (1 elastic, 0 sticky). Returns the cell and the contacts.
 func IntegrateWithBounce(
 	k *Kinetic,
 	dt float64,
@@ -45,11 +45,10 @@ func IntegrateWithBounce(
 	k.VelX += k.AccelX * dt
 	k.VelY += k.AccelY * dt
 
-	// Most ticks take one step, and are spared math.Max, a call on amd64; the
-	// builtin answers an infinity beside a NaN otherwise
+	// Most ticks take one step, and are spared the count
 	steps, dtStep := 1, dt
 	if dx, dy := math.Abs(k.VelX*dt), math.Abs(k.VelY*dt); dx > bounceStepLimit || dy > bounceStepLimit {
-		steps, dtStep = bounceSteps(math.Max(dx, dy), dt)
+		steps, dtStep = bounceSteps(max(dx, dy), dt)
 	}
 	stats := BounceStats{Steps: steps}
 
@@ -61,7 +60,7 @@ func IntegrateWithBounce(
 		start, was := *pos, *at
 		*pos += *vel * dtStep
 		if cell := cellOf(*pos); cell < lo || cell > hi {
-			*at = edgeCell(cell, lo, hi)
+			*at = edgeCell(*pos, lo, hi)
 			*pos = float64(*at) + vmath.CellCenter
 			*vel = -*vel * restitution
 			stats.BoundaryReflections++
@@ -79,21 +78,31 @@ func IntegrateWithBounce(
 }
 
 // bounceSteps is the sub-steps a tick takes for its longest axis travel, each
-// within bounceStepLimit until the cap, and the seconds each lasts
+// within bounceStepLimit until the cap, and the seconds each lasts. The cap comes
+// before the conversion, which a travel past an int's range would wrap.
 func bounceSteps(travel, dt float64) (steps int, dtStep float64) {
 	if !(travel > bounceStepLimit) {
 		return 1, dt
 	}
-	steps = min(int(travel/bounceStepLimit)+1, bounceMaxSteps)
+	steps = bounceMaxSteps
+	if n := travel / bounceStepLimit; n < bounceMaxSteps-1 {
+		steps = int(n) + 1
+	}
 	return steps, dt / float64(steps)
 }
 
-// edgeCell is the edge of the cells lo..hi that a cell outside them has passed
-func edgeCell(cell, lo, hi int) int {
-	if cell < lo {
-		return lo
+// cellOf is int(math.Floor(v)), without the test and the call a floor compiles to
+// below GOAMD64=v2, which a bounce would spill its state round. A NaN and what lies
+// past an int's range get one of its two ends, outside any bounds short of them.
+func cellOf(v float64) int {
+	cell := int(v)
+	if !(v >= float64(cell)) {
+		if v != v {
+			return math.MinInt
+		}
+		cell--
 	}
-	return hi
+	return cell
 }
 
 // WallQueryFunc3D returns true if the body whose corner nearest the origin lies
@@ -121,7 +130,7 @@ func IntegrateWithBounce3D(
 		start, was := *pos, *at
 		*pos += *vel * dtStep
 		if cell := cellOf(*pos); cell < lo || cell > hi {
-			cell = edgeCell(cell, lo, hi)
+			cell = edgeCell(*pos, lo, hi)
 			*pos, *at = float64(cell)+vmath.CellCenter, cell-headerOffset
 			*vel = -*vel * restitution
 			stats.BoundaryReflections++

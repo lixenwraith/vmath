@@ -154,6 +154,43 @@ func TestGridTraverser3VisitsTheCellsASegmentPasses(t *testing.T) {
 	}
 }
 
+// TestAWalkWithAnEndInNoCellIsItsStartAlone: whichever end or axis is a NaN, an
+// infinity or past an int's range, a grid walk visits its start's cell and ends, and
+// a cast that wide asks about no cell; from the least int, a cell itself, it goes on
+func TestAWalkWithAnEndInNoCellIsItsStartAlone(t *testing.T) {
+	inf := math.Inf(1)
+	for _, v := range []float64{math.NaN(), inf, -inf, 1e300, -1e300, 0x1p63, -0x1p64} {
+		for axis := range 6 {
+			p := [6]float64{5.5, 7.25, 2.5, 40.5, 3.5, 9.5}
+			p[axis] = v
+			a, b := Vec3{p[0], p[1], p[2]}, Vec3{p[3], p[4], p[5]}
+			walk := NewGridTraverser3(a, b)
+			if !walk.Next() || walk.Pos() != PointAt3(a) || walk.Next() {
+				t.Errorf("%v→%v goes on to %v", a, b, walk.Pos())
+			}
+			if axis%3 == 2 {
+				continue
+			}
+			flat := NewGridTraverser(a.X, a.Y, b.X, b.Y)
+			first := flat.Next()
+			if x, y := flat.Pos(); !first || (Point{x, y}) != PointAt(a.X, a.Y) || flat.Next() {
+				t.Errorf("(%v,%v)→(%v,%v) goes on to %d,%d", a.X, a.Y, b.X, b.Y, x, y)
+			}
+		}
+		ShadowCast(0, 0, 1, 0, v, 8, func(x, y int) bool {
+			t.Fatalf("a cast %v wide asks about (%d,%d)", v, x, y)
+			return true
+		}, func(int, int) {})
+	}
+	n := 0
+	for walk := NewGridTraverser(math.MinInt, 0.5, math.MinInt+2048, 0.5); walk.Next(); {
+		n++
+	}
+	if n != 2049 {
+		t.Errorf("2,048 cells on from the least int a walk visits %d, want 2,049", n)
+	}
+}
+
 func TestCentroid(t *testing.T) {
 	if x, y := Centroid([]Point{{0, 0}, {4, 8}, {5, 1}}); x != 3.5 || y != 3.5 {
 		t.Errorf("centroid = (%v,%v), want the centers' mean (3.5,3.5)", x, y)
@@ -188,6 +225,10 @@ func TestARayIsAsWideOnScreenWhicheverWayItRuns(t *testing.T) {
 		if want := map[int]int{0: 1, 90: 2, 180: 1, 270: 2}[deg]; deg%90 == 0 && r.Far != want {
 			t.Fatalf("a ray at %d degrees reaches %d cells either side, want %d", deg, r.Far, want)
 		}
+	}
+	r := Ray{DX: 1, DY: 1, Near: 1, Far: 1}
+	if r.Widen(math.Inf(1), math.NaN(), aspect); r.Near != 0 || r.Far != 0 {
+		t.Fatalf("a width no int holds stands %d and %d cells either side, want none", r.Near, r.Far)
 	}
 }
 

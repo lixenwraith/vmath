@@ -99,6 +99,24 @@ func TestOffsetCollisionImpulsePureOffset(t *testing.T) {
 	}
 }
 
+// TestAnOffsetThatCancelsTheImpactLeavesIt: a push away from the hit point as strong
+// as the impact and straight against it, to rounding, leaves the impact's direction
+func TestAnOffsetThatCancelsTheImpactLeavesIt(t *testing.T) {
+	for _, c := range [][2]int{{1, 0}, {1, 2}, {-3, 7}, {5, 5}} {
+		// Three times the offset, so the two directions round apart
+		dx, dy := float64(3*c[0]), float64(3*c[1])
+		wantX, wantY := CollisionImpulse(dx, dy, 1, 0, 10, 10, nil)
+		if x, y := OffsetCollisionImpulse(dx, dy, c[0], c[1], 0.5, 1, 0, 10, 10, nil); math.Hypot(x-wantX, y-wantY) > 1e-9 {
+			t.Errorf("hit at %v along itself pushes (%v,%v), want (%v,%v)", c, x, y, wantX, wantY)
+		}
+		dir := vmath.Vec3{X: dx, Y: dy, Z: 6}
+		want := CollisionImpulse3D(dir, 1, 0, 10, 10, nil)
+		if got := OffsetCollisionImpulse3D(dir, vmath.Point3{X: c[0], Y: c[1], Z: 2}, 0.5, 1, 0, 10, 10, nil); got.Sub(want).Magnitude() > 1e-9 {
+			t.Errorf("hit at %v two layers down along itself pushes %v, want %v", c, got, want)
+		}
+	}
+}
+
 func TestOffsetCollisionImpulseZeroOffsetMatchesBase(t *testing.T) {
 	base, _ := CollisionImpulse(1, 1, 1, 0, 10, 10, nil)
 	off, _ := OffsetCollisionImpulse(1, 1, 0, 0, 1, 1, 0, 10, 10, nil)

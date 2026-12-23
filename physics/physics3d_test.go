@@ -162,6 +162,11 @@ func TestReflectAxis(t *testing.T) {
 		t.Fatal("in-range value reported a reflection")
 	}
 
+	pos = math.NaN()
+	if !ReflectAxis(&pos, &vel, 0, 10, 1) || pos != 0 {
+		t.Fatalf("a NaN is held at %v, want the low bound", pos)
+	}
+
 	k := Kinetic3D{Pos: v3(-5, 15, 5), Vel: v3(-3, 3, 3)}
 	if !ReflectAxes3D(&k, v3(0, 0, 0), v3(10, 10, 10), 0.5) || k.Pos != v3(0, 10, 5) || k.Vel != v3(1.5, -1.5, 3) {
 		t.Fatalf("a body past two of its three bounds is held at %v moving %v", k.Pos, k.Vel)
@@ -514,7 +519,14 @@ func TestOrbits3DTurnAboutTheirAxis(t *testing.T) {
 	if r := k.Pos.Magnitude(); math.Abs(r-9) > 0.1 || math.Abs(k.Pos.Dot(axis)) > 0.1 {
 		t.Fatalf("after four seconds the orbit stands %v from its center and %v off its plane", r, k.Pos.Dot(axis))
 	}
-	if OrbitalInsert3D(axis.Scale(5), axis, 16) != (vmath.Vec3{}) || OrbitalEquilibrium3D(vmath.Vec3{}, 7, 3) != v3(3, 0, 0) {
-		t.Fatal("an insertion along the axis is not zero, or the center's push not along x")
+	if OrbitalEquilibrium3D(vmath.Vec3{}, 7, 3) != v3(3, 0, 0) {
+		t.Fatal("the center's push is not along x")
+	}
+	// Along the axis, however the two round apart, there is no way to turn
+	for i := range 200 {
+		axis, far := v3(float64(i%7)-3, float64(i%5)+0.1, float64(i%3)-0.7).Normalize(), float64(i)*0.37-20
+		if v := OrbitalInsert3D(axis.Scale(far), axis, 16); v != (vmath.Vec3{}) {
+			t.Fatalf("%v along the axis %v an insertion is %v, want none", far, axis, v)
+		}
 	}
 }
