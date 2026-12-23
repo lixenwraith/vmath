@@ -37,14 +37,16 @@ func AppendEllipseGrid(dst [][2]int, centerX, centerY int, radiusX, radiusY floa
 		stride := LUTSize / count
 		for i := ellipseCells(cells, cx, cy, radiusX, radiusY, stride); i < len(cells); i++ {
 			bin := i * stride & LUTMask
-			cells[i] = [2]int{int(math.Floor(cx + CosLUT[bin]*radiusX)), int(math.Floor(cy + SinLUT[bin]*radiusY))}
+			dx, dy := float64(CosLUT[bin]*radiusX), float64(SinLUT[bin]*radiusY) // one cell on every target
+			cells[i] = [2]int{int(math.Floor(cx + dx)), int(math.Floor(cy + dy))}
 		}
 		return dst
 	}
 	angleStep := TwoPi / float64(count)
 	for i := range cells {
 		sin, cos := math.Sincos(float64(i) * angleStep)
-		cells[i] = [2]int{int(math.Floor(cx + cos*radiusX)), int(math.Floor(cy + sin*radiusY))}
+		dx, dy := float64(cos*radiusX), float64(sin*radiusY)
+		cells[i] = [2]int{int(math.Floor(cx + dx)), int(math.Floor(cy + dy))}
 	}
 	return dst
 }
@@ -237,6 +239,6 @@ func AngleToEllipsePos(angle, centerX, centerY, radiusX, radiusY float64) (float
 func AngleToGridPos(angle float64, centerX, centerY int, radiusX, radiusY float64) (int, int) {
 	cx, cy := (Point{X: centerX, Y: centerY}).Center()
 	sin, cos := math.Sincos(angle)
-	p := PointAt(cx+cos*radiusX, cy+sin*radiusY)
+	p := PointAt(cx+float64(cos*radiusX), cy+float64(sin*radiusY))
 	return p.X, p.Y
 }

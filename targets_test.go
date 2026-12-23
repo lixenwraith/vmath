@@ -17,8 +17,8 @@ import (
 
 //go:generate go test -run ^TestEveryTargetAnswersAsAMD64$ -update
 
-// drifts are the functions whose floats end in other bits from one target to another:
-// they add products, which some targets fuse into one rounding, or stand on math's.
+// drifts are the functions whose floats may end in other bits on another target: they
+// add products, which some targets fuse into one rounding, or stand on math's.
 // The runtime cannot name them, as it may give the name of what one inlines.
 var drifts = map[string]any{
 	"AngleToEllipsePos":                   vmath.AngleToEllipsePos,
@@ -100,6 +100,131 @@ var drifts = map[string]any{
 	"physics.SpringToRest3D":                    physics.SpringToRest3D,
 	"physics.TurnSeverity":                      physics.TurnSeverity,
 	"physics.TurnSeverity3D":                    physics.TurnSeverity3D,
+}
+
+// ties are questions whose round values lie exactly at a limit or on a cell's edge, by
+// the function they ask: every target decides them as amd64 does
+var ties = map[string]func(answer func(...int)){
+	"CircleContains":  touching(func(d vmath.Vec3, r float64) bool { return d.Z == 0 && vmath.CircleContains(d.X, d.Y, r*r) }),
+	"EllipseContains": touching(func(d vmath.Vec3, r float64) bool { return vmath.EllipseContains(d.X, d.Y, 1/(r*r), 1/(r*r)) }),
+	"EllipsoidContains": touching(func(d vmath.Vec3, r float64) bool {
+		return vmath.EllipsoidContains(d, vmath.EllipsoidInvRadiiSq(r, r, r))
+	}),
+	"Vec3.Magnitude": touching(func(d vmath.Vec3, r float64) bool { return d.Magnitude() <= r }),
+	"physics.ApplyHoming": touching(func(d vmath.Vec3, r float64) bool {
+		return d.Z == 0 && physics.ApplyHoming(&physics.Kinetic{}, d.X, d.Y, &physics.HomingProfile{DeadZone: r}, 0.016)
+	}),
+	"physics.ApplyHoming3D": touching(func(d vmath.Vec3, r float64) bool {
+		return physics.ApplyHoming3D(&physics.Kinetic3D{}, d, &physics.HomingProfile{DeadZone: r}, 0.016)
+	}),
+	"physics.ElasticCollision3D": touching(func(d vmath.Vec3, _ float64) bool {
+		square := vmath.Vec3{X: d.Y, Y: -d.X}
+		return physics.ElasticCollision3D(&vmath.Vec3{}, &d, &square, &vmath.Vec3{}, 1, 1, 1)
+	}),
+	"physics.SeparateOverlap3D": touching(func(d vmath.Vec3, r float64) bool {
+		return physics.SeparateOverlap3D(&vmath.Vec3{}, &d, r/2, r/2, 1, 1)
+	}),
+	"physics.Integrate": flying(func(k *physics.Kinetic3D, dt float64) vmath.Point3 {
+		return flat(k, func(k *physics.Kinetic) (int, int) { return physics.Integrate(k, dt) })
+	}),
+	"physics.Integrate3D": flying(physics.Integrate3D),
+	"physics.IntegratePosition": flying(func(k *physics.Kinetic3D, dt float64) vmath.Point3 {
+		return flat(k, func(k *physics.Kinetic) (int, int) { return physics.IntegratePosition(k, dt) })
+	}),
+	"physics.IntegratePosition3D": flying(physics.IntegratePosition3D),
+	"physics.IntegrateWithBounce": flying(func(k *physics.Kinetic3D, dt float64) vmath.Point3 {
+		return flat(k, func(k *physics.Kinetic) (int, int) {
+			x, y, _ := physics.IntegrateWithBounce(k, dt, 0, 0, 0, 59, 0, 29, 1, func(x, y int) bool { return x == 40 && y > 5 })
+			return x, y
+		})
+	}),
+	"physics.IntegrateWithBounce3D": flying(func(k *physics.Kinetic3D, dt float64) vmath.Point3 {
+		cell, _ := physics.IntegrateWithBounce3D(k, dt, vmath.Point3{}, vmath.Box{Width: 60, Height: 30, Depth: 9}, 1,
+			func(c vmath.Point3) bool { return c.X == 40 && c.Y > 5 })
+		return cell
+	}),
+	"AngleToGridPos": func(answer func(...int)) {
+		for r := 0.5; r <= 30; r += 0.5 {
+			for turn := range 72 {
+				answer(vmath.AngleToGridPos(vmath.DegToRad(float64(5*turn)), 40, 20, r, r*0.4))
+			}
+		}
+	},
+	"AppendEllipseGrid": func(answer func(...int)) {
+		for r := 0.5; r <= 30; r += 0.5 {
+			for _, count := range []int{12, 16, 36, 64} {
+				for _, c := range vmath.SampleEllipseGrid(40, 20, r, r*0.4, count) {
+					answer(c[:]...)
+				}
+			}
+		}
+	},
+	"Ray.Widen": func(answer func(...int)) {
+		for x := range 25 {
+			for y := range 25 {
+				for tenths := 1; tenths <= 20; tenths++ {
+					for width := 1.0; width <= 9; width++ {
+						ray := vmath.Ray{DX: float64(x), DY: float64(y)}
+						ray.Widen(width, width*1.5, vmath.Aspect(float64(tenths)/10))
+						answer(ray.Near, ray.Far)
+					}
+				}
+			}
+		}
+	},
+	"ShadowCast": func(answer func(...int)) {
+		for twentieths := range 41 {
+			for walls := range uint64(60) {
+				vmath.ShadowCast(0, 0, 1, 0, float64(twentieths)/20, 24,
+					func(x, y int) bool { return vmath.Mix64(walls<<32^uint64(1000*x+y))%7 == 0 }, func(x, y int) { answer(x, y) })
+			}
+		}
+	},
+}
+
+// touching asks about each offset in tenths, and the exact length it reaches
+func touching(ask func(d vmath.Vec3, reach float64) bool) func(func(...int)) {
+	return func(answer func(...int)) {
+		for i := range 41 {
+			for j := range 41 {
+				for k := range 13 {
+					d := vmath.Vec3{X: float64(i) / 10, Y: float64(j) / 10, Z: float64(k) / 10}
+					yes := 0
+					if ask(d, math.Sqrt(float64(i*i+j*j+k*k))/10) {
+						yes = 1
+					}
+					answer(yes)
+				}
+			}
+		}
+	}
+}
+
+// flying steps a body 200 ticks from a cell's middle at each half cell a second to 40
+func flying(step func(k *physics.Kinetic3D, dt float64) vmath.Point3) func(func(...int)) {
+	return func(answer func(...int)) {
+		for _, dt := range []float64{0.016, 0.02, 0.025, 0.05} {
+			for v := -40.0; v <= 40; v += 0.5 {
+				k := physics.Kinetic3D{
+					Pos:   vmath.Vec3{X: 10.5, Y: 5.5, Z: 3.5},
+					Vel:   vmath.Vec3{X: v, Y: v / 2, Z: v / 4},
+					Accel: vmath.Vec3{X: -2.5, Y: -1.25},
+				}
+				for range 200 {
+					c := step(&k, dt)
+					answer(c.X, c.Y, c.Z)
+				}
+			}
+		}
+	}
+}
+
+// flat steps the body a volume's makes on its floor
+func flat(k *physics.Kinetic3D, step func(*physics.Kinetic) (int, int)) vmath.Point3 {
+	f := physics.Kinetic{PreciseX: k.Pos.X, PreciseY: k.Pos.Y, VelX: k.Vel.X, VelY: k.Vel.Y, AccelX: k.Accel.X, AccelY: k.Accel.Y}
+	x, y := step(&f)
+	k.Pos.X, k.Pos.Y, k.Vel.X, k.Vel.Y = f.PreciseX, f.PreciseY, f.VelX, f.VelY
+	return vmath.Point3{X: x, Y: y}
 }
 
 func homedTenSeconds(k physics.Kinetic, toX, toY float64) physics.Kinetic {
@@ -195,7 +320,8 @@ func floats(to []float64, v reflect.Value) []float64 {
 }
 
 // TestEveryTargetAnswersAsAMD64: the floats each function returns or writes, over the
-// largest at hand in their call, sum over a thousand calls to what they do on amd64
+// largest at hand in their call, sum over a thousand calls to what they do on amd64,
+// and a tie falls to the side it falls to there
 func TestEveryTargetAnswersAsAMD64(t *testing.T) {
 	const calls, within = 1000, 1e-11
 	const file = "testdata/amd64.json"
@@ -231,6 +357,15 @@ func TestEveryTargetAnswersAsAMD64(t *testing.T) {
 			}
 		}
 	}
+	for name, ask := range ties {
+		h := vmath.NewHash64()
+		ask(func(cells ...int) {
+			for _, c := range cells {
+				h = h.Word(uint64(int64(c)))
+			}
+		})
+		sums["ties at "+name] = float64(h.Sum64() >> 11) // as much of it as a float64 holds
+	}
 	if flag.Lookup("update").Value.String() == "true" {
 		if runtime.GOARCH != "amd64" {
 			t.Fatal("-update runs on amd64")
@@ -252,7 +387,7 @@ func TestEveryTargetAnswersAsAMD64(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !maps.EqualFunc(held, sums, func(a, b float64) bool { return math.Abs(a-b) <= within }) {
-		for _, name := range slices.Sorted(maps.Keys(drifts)) {
+		for _, name := range slices.Sorted(maps.Keys(sums)) {
 			if want, ok := held[name]; !ok || !(math.Abs(sums[name]-want) <= within) {
 				t.Errorf("%s sums to %v, on amd64 %v", name, sums[name], want)
 			}

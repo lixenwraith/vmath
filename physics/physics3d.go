@@ -71,7 +71,7 @@ func ElasticCollision3D(
 	dy := posB.Y - posA.Y
 	dz := posB.Z - posA.Z
 
-	distSq := dx*dx + dy*dy + dz*dz
+	distSq := (vmath.Vec3{X: dx, Y: dy, Z: dz}).MagnitudeSq()
 	if distSq == 0 {
 		return false
 	}
@@ -84,7 +84,8 @@ func ElasticCollision3D(
 	relVy := velA.Y - velB.Y
 	relVz := velA.Z - velB.Z
 
-	vn := relVx*nx + relVy*ny + relVz*nz
+	// Rounded products, so a hit that only glances resolves on every target or on none
+	vn := float64(relVx*nx) + float64(relVy*ny) + float64(relVz*nz)
 	if vn <= 0 { // Separating
 		return false
 	}
@@ -119,7 +120,7 @@ func SeparateOverlap3D(posA, posB *vmath.Vec3, radiusA, radiusB, massA, massB fl
 	dy := posB.Y - posA.Y
 	dz := posB.Z - posA.Z
 
-	distSq := dx*dx + dy*dy + dz*dz
+	distSq := (vmath.Vec3{X: dx, Y: dy, Z: dz}).MagnitudeSq()
 	minDist := radiusA + radiusB
 
 	if distSq >= minDist*minDist || distSq == 0 {

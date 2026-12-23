@@ -36,10 +36,18 @@ choices. The [README](../README.md) maps the API.
   (arm64, amd64 at `GOAMD64=v3`), two orders of one sum round apart, so programs
   that compare their state are built at one level. Over millions of calls no float
   came out further from amd64's than 6e-14 of the largest number in its call, and a
-  test holds every target to 1e-11 (`TestEveryTargetAnswersAsAMD64`). Only what a
-  float decides can differ whole: one on a cell's edge may fall either side. An `int`
-  is 32 bits on 386, so there an angle past about 1.3e7 radians or a coordinate past
-  2^31 converts out of range, and `math.Hypot` runs on the x87.
+  test holds every target to 1e-11 (`TestEveryTargetAnswersAsAMD64`). An `int` is 32
+  bits on 386, so there an angle past about 1.3e7 radians or a coordinate past 2^31
+  converts out of range, and `math.Hypot` runs on the x87.
+- What vmath decides by a float, a cell or a yes or no, is the same on every
+  architecture for the same arguments, on an edge too: the products of such a sum
+  round before they add (`float64(a*b) + c`), which forbids the fusing. Fused, one
+  point in 25 exactly on an ellipse fell to the other side, and on arm64 one run in
+  15 at a round speed passed through another cell. It costs nothing where nothing
+  fuses, and up to 8% at `GOAMD64=v3` (an orbit's samples, an ellipse's test). An
+  angle off the sine table stands on `math.Sincos`, which rounds one angle in fifty
+  otherwise there, too finely to have moved any of a million cells. A sum a caller
+  makes is the caller's to round.
 - A NaN, an infinity and what lies past an int's range convert to an int of the
   target's own choosing. Where that would hang, panic or land a body on the wrong
   side, floats are compared before any converts: a body past its bounds by any
@@ -293,7 +301,7 @@ choices. The [README](../README.md) maps the API.
   of such a build, asked of the CPU for AVX2 at each call, and `simd_generic.go`
   their stand-ins elsewhere; a kernel does the leading elements and the plain loop
   the rest, for the same bits. arm64 and wasm take the plain loops, as amd64 does at
-  `GOAMD64=v3`, where those fuse a multiply into an add and the vectors would not.
+  `GOAMD64=v3`, which the experiment slows.
 - `AppendUnblockedArcs` packs the ring's flags into words and steps from one change
   of bit to the next, whichever way they are packed: two AVX2 compares for 64 whole,
   or eight bytes at a time by a multiply. `AppendEllipseGrid` samples the table four

@@ -4,8 +4,8 @@ import "github.com/lixenwraith/vmath"
 
 // IntegratePosition advances position by velocity, ignoring acceleration
 func IntegratePosition(k *Kinetic, dt float64) (x, y int) {
-	k.PreciseX += k.VelX * dt
-	k.PreciseY += k.VelY * dt
+	k.PreciseX += float64(k.VelX * dt)
+	k.PreciseY += float64(k.VelY * dt)
 	p := vmath.PointAt(k.PreciseX, k.PreciseY)
 	return p.X, p.Y
 }
@@ -87,7 +87,7 @@ func SpringToRest(k *Kinetic, restX, restY, stiffness, velocityScale, maxForce, 
 
 // IntegratePosition3D advances position by velocity, ignoring acceleration
 func IntegratePosition3D(k *Kinetic3D, dt float64) vmath.Point3 {
-	k.Pos = k.Pos.Add(k.Vel.Scale(dt))
+	k.Pos = advance3D(k.Pos, k.Vel, dt)
 	return vmath.PointAt3(k.Pos)
 }
 

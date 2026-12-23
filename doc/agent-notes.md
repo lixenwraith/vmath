@@ -20,7 +20,8 @@ that proves wrong or that a document now states.
   a subtraction too, on either side, so a cross product of parallel vectors is no
   zero there. CI tests arm64 alone of the two: run riscv64's under qemu.
   `GOARCH=arm64 go build -gcflags=-S` shows `FMSUBD` or `FNMSUBD` where it
-  happens, and a `float64(…)` around the product stops it.
+  happens, and a `float64(…)` around the product stops it. Doubling a product by
+  adding it to itself, as a division by 0.5 compiles, rounds alike fused or not.
 - Vectors drawn at random are never parallel, so they do not show a sum that cancels
   on one target and leaves rounding on another: draw some along those before them,
   as `drawer` does.

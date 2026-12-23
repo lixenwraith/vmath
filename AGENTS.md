@@ -31,7 +31,10 @@ point masses moving over it (`physics`). [README.md](README.md) maps the API and
   the next minor version, and its PR body names what moves.
 - Every target's floats stay within 1e-11 of amd64's, which `testdata/amd64.json`
   holds (`TestEveryTargetAnswersAsAMD64`): a function that adds products joins the
-  test's list, and `go generate` on amd64 writes a result that was meant to move.
+  test's `drifts`, and `go generate` on amd64 writes a result that was meant to move.
+- A cell or a yes or no is the same on every target. A sum that decides one rounds
+  its products first (`float64(a*b) + c`), which looks idle and is not, and round
+  values that lie on its edge join the test's `ties`.
 - A function reads its arguments and the tables alone: randomness comes in as a
   `*FastRand` and walls as callbacks. A per-tick path allocates nothing, and a form
   returning a new slice has an `Append…` form beside it.

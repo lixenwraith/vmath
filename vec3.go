@@ -26,7 +26,7 @@ func (v Vec3) Scale(s float64) Vec3 {
 
 // MagnitudeSq returns the squared length, with no square root
 func (v Vec3) MagnitudeSq() float64 {
-	return v.X*v.X + v.Y*v.Y + v.Z*v.Z
+	return float64(v.X*v.X) + float64(v.Y*v.Y) + float64(v.Z*v.Z)
 }
 
 // Magnitude returns the length

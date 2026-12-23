@@ -42,8 +42,8 @@ func IntegrateWithBounce(
 	// Match Integrate's semi-implicit Euler ordering. Acceleration is applied
 	// once for the whole tick before swept step sizing; applying it inside each
 	// sub-step would make the result depend on collision/tunneling work.
-	k.VelX += k.AccelX * dt
-	k.VelY += k.AccelY * dt
+	k.VelX += float64(k.AccelX * dt)
+	k.VelY += float64(k.AccelY * dt)
 
 	// Most ticks take one step, and are spared the count
 	steps, dtStep := 1, dt
@@ -58,7 +58,7 @@ func IntegrateWithBounce(
 	x, y := GridPos(k)
 	move := func(pos, vel *float64, at *int, lo, hi int) {
 		start, was := *pos, *at
-		*pos += *vel * dtStep
+		*pos += float64(*vel * dtStep)
 		if cell := cellOf(*pos); cell < lo || cell > hi {
 			*at = edgeCell(*pos, lo, hi)
 			*pos = float64(*at) + vmath.CellCenter
@@ -120,7 +120,7 @@ func IntegrateWithBounce3D(
 	restitution float64,
 	checkWall WallQueryFunc3D,
 ) (vmath.Point3, BounceStats) {
-	k.Vel = k.Vel.Add(k.Accel.Scale(dt))
+	k.Vel = advance3D(k.Vel, k.Accel, dt)
 
 	steps, dtStep := bounceSteps(max(math.Abs(k.Vel.X*dt), math.Abs(k.Vel.Y*dt), math.Abs(k.Vel.Z*dt)), dt)
 	stats := BounceStats{Steps: steps}
@@ -128,7 +128,7 @@ func IntegrateWithBounce3D(
 	corner := vmath.PointAt3(k.Pos).Sub(headerOffset)
 	move := func(pos, vel *float64, at *int, headerOffset, lo, hi int) {
 		start, was := *pos, *at
-		*pos += *vel * dtStep
+		*pos += float64(*vel * dtStep)
 		if cell := cellOf(*pos); cell < lo || cell > hi {
 			cell = edgeCell(*pos, lo, hi)
 			*pos, *at = float64(cell)+vmath.CellCenter, cell-headerOffset

@@ -22,12 +22,13 @@ type Kinetic struct {
 	AccelX, AccelY float64
 }
 
-// Integrate performs physics integration: v = v + a*dt; p = p + v*dt
+// Integrate performs physics integration: v = v + a*dt; p = p + v*dt. Each product
+// rounds before it adds, so a body on a cell's edge is in one cell on every target.
 func Integrate(k *Kinetic, dt float64) (x, y int) {
-	k.VelX += k.AccelX * dt
-	k.VelY += k.AccelY * dt
-	k.PreciseX += k.VelX * dt
-	k.PreciseY += k.VelY * dt
+	k.VelX += float64(k.AccelX * dt)
+	k.VelY += float64(k.AccelY * dt)
+	k.PreciseX += float64(k.VelX * dt)
+	k.PreciseY += float64(k.VelY * dt)
 	p := vmath.PointAt(k.PreciseX, k.PreciseY)
 	return p.X, p.Y
 }
@@ -109,9 +110,14 @@ func residue(v vmath.Vec3, size float64) bool {
 	return math.Abs(v.X) <= margin && math.Abs(v.Y) <= margin && math.Abs(v.Z) <= margin
 }
 
+// advance3D is v after dt at rate a, its products rounded as Integrate's are
+func advance3D(v, a vmath.Vec3, dt float64) vmath.Vec3 {
+	return vmath.Vec3{X: v.X + float64(a.X*dt), Y: v.Y + float64(a.Y*dt), Z: v.Z + float64(a.Z*dt)}
+}
+
 // Integrate3D performs physics integration: v = v + a*dt; p = p + v*dt
 func Integrate3D(k *Kinetic3D, dt float64) vmath.Point3 {
-	k.Vel = k.Vel.Add(k.Accel.Scale(dt))
+	k.Vel = advance3D(k.Vel, k.Accel, dt)
 	return IntegratePosition3D(k, dt)
 }
 
