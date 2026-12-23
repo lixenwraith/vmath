@@ -18,9 +18,12 @@ that proves wrong or that a document now states.
   floor and the fused multiply-add a twin's 1e-9 tolerance is for.
 - amd64 at v3 fuses a multiply into an add alone; arm64 and riscv64 fuse one into
   a subtraction too, on either side, so a cross product of parallel vectors is no
-  zero there. CI runs no test on either: run both packages' under qemu.
+  zero there. CI tests arm64 alone of the two: run riscv64's under qemu.
   `GOARCH=arm64 go build -gcflags=-S` shows `FMSUBD` or `FNMSUBD` where it
   happens, and a `float64(…)` around the product stops it.
+- Vectors drawn at random are never parallel, so they do not show a sum that cancels
+  on one target and leaves rounding on another: draw some along those before them,
+  as `drawer` does.
 - Which product of a sum fuses follows the code around it. Testing a vector's
   `MagnitudeSq` before normalizing it moved the normal's last bit at v3 and on
   arm64, and testing its parts (`residue`) did not. The sum may be a caller's own: a

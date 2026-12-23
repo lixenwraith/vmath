@@ -29,6 +29,9 @@ point masses moving over it (`physics`). [README.md](README.md) maps the API and
   bits. A refactor keeps every result bit for bit, proven against the previous
   body ([doc/agent-notes.md](doc/agent-notes.md)); a change that moves one takes
   the next minor version, and its PR body names what moves.
+- Every target's floats stay within 1e-11 of amd64's, which `testdata/amd64.json`
+  holds (`TestEveryTargetAnswersAsAMD64`): a function that adds products joins the
+  test's list, and `go generate` on amd64 writes a result that was meant to move.
 - A function reads its arguments and the tables alone: randomness comes in as a
   `*FastRand` and walls as callbacks. A per-tick path allocates nothing, and a form
   returning a new slice has an `Append…` form beside it.
@@ -51,6 +54,6 @@ point masses moving over it (`physics`). [README.md](README.md) maps the API and
   runs the vectors'. `go vet` compiles their file under the experiment alone.
 - A change to code a fuzz target reads runs that target a minute
   (`go test -run '^$' -fuzz '^FuzzRampCoverSplitsAsAWhole$' -fuzztime=1m`).
-- CI runs gofmt, vet and the `-race` tests, with the `GOAMD64=v3`, `GOEXPERIMENT=simd`
-  and `GOARCH=386` tests, the `GOOS=js GOARCH=wasm` build and each fuzz target for
-  ten seconds.
+- CI runs gofmt, vet and the `-race` tests, with the `GOAMD64=v3`,
+  `GOEXPERIMENT=simd`, `GOARCH=386` and `GOOS=js GOARCH=wasm` tests, those on arm64
+  and each fuzz target for ten seconds.

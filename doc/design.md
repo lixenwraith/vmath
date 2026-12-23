@@ -34,9 +34,12 @@ choices. The [README](../README.md) maps the API.
   build with vectors gives the bits of one without ([§8](#8-vectors)).
 - Across architectures a float may differ: where a multiply fuses into an add
   (arm64, amd64 at `GOAMD64=v3`), two orders of one sum round apart, so programs
-  that compare their state are built at one level. An `int` is 32 bits on 386, so
-  there an angle past about 1.3e7 radians or a coordinate past 2^31 converts out of
-  range, and `math.Hypot` runs on the x87.
+  that compare their state are built at one level. Over millions of calls no float
+  came out further from amd64's than 6e-14 of the largest number in its call, and a
+  test holds every target to 1e-11 (`TestEveryTargetAnswersAsAMD64`). Only what a
+  float decides can differ whole: one on a cell's edge may fall either side. An `int`
+  is 32 bits on 386, so there an angle past about 1.3e7 radians or a coordinate past
+  2^31 converts out of range, and `math.Hypot` runs on the x87.
 - A NaN, an infinity and what lies past an int's range convert to an int of the
   target's own choosing. Where that would hang, panic or land a body on the wrong
   side, floats are compared before any converts: a body past its bounds by any
