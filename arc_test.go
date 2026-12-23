@@ -1,6 +1,7 @@
 package vmath
 
 import (
+	"bytes"
 	"math"
 	"slices"
 	"testing"
@@ -22,10 +23,11 @@ func TestAngleToGridPosUsesCenteredCell(t *testing.T) {
 }
 
 // TestEllipseSamplesAreTheirAnglesCells: a sample is the cell of its angle's point
-// on the ellipse, whether its count reads the sine table or computes each angle
+// on the ellipse, whether its count reads the sine table, four at a time or one, or
+// computes each angle
 func TestEllipseSamplesAreTheirAnglesCells(t *testing.T) {
 	rng := NewFastRand(0x5a)
-	for _, count := range []int{1, EllipseSampleCount, 48, LUTSize} {
+	for _, count := range []int{1, 2, 8, EllipseSampleCount, 48, LUTSize} {
 		for range 200 {
 			cx, cy, rx, ry := rng.Intn(4000)-2000, rng.Intn(4000)-2000, rng.Float64()*300, rng.Float64()*300
 			cells := SampleEllipseGrid(cx, cy, rx, ry, count)
@@ -78,6 +80,42 @@ func TestArcAppendFormsReuseTheirStorage(t *testing.T) {
 	}); n != 0 {
 		t.Fatalf("the append forms allocate %v times a round into grown storage", n)
 	}
+}
+
+// FuzzUnblockedArcsAreTheRunsRoundTheRing: whichever way the samples are packed,
+// the arcs are the runs of free samples met walking the ring once from past its
+// first blocked one, and a ring with none is one full circle
+func FuzzUnblockedArcsAreTheRunsRoundTheRing(f *testing.F) {
+	for _, n := range []int{0, 1, 63, 64, 65, 200} {
+		f.Add(make([]byte, n))
+		f.Add(bytes.Repeat([]byte{1}, n))
+		f.Add(bytes.Repeat([]byte{0, 0, 1}, n/3))
+	}
+	f.Fuzz(func(t *testing.T, ring []byte) {
+		n := len(ring)
+		blocked := make([]bool, n)
+		for i, b := range ring {
+			blocked[i] = b&1 != 0
+		}
+		var want []ArcSegment
+		first, step := slices.Index(blocked, true), TwoPi/float64(n)
+		if first < 0 && n > 0 {
+			want = []ArcSegment{{EndAngle: TwoPi, Length: TwoPi}}
+		} else {
+			for i := 1; i <= n; i++ {
+				if at := (first + i) % n; blocked[(at+n-1)%n] && !blocked[at] {
+					end := at
+					for !blocked[end] {
+						end = (end + 1) % n
+					}
+					want = append(want, buildSegment(at, end, step))
+				}
+			}
+		}
+		if got := FindUnblockedArcs(blocked); !slices.Equal(got, want) {
+			t.Fatalf("%v: arcs %v, want %v", blocked, got, want)
+		}
+	})
 }
 
 // TestNormalizeAngleStaysBelowATurn: an angle a hair below a whole turn, whose sum

@@ -45,53 +45,55 @@ func IntegrateWithBounce(
 	k.VelX += k.AccelX * dt
 	k.VelY += k.AccelY * dt
 
-	steps := bounceSteps(math.Max(math.Abs(k.VelX*dt), math.Abs(k.VelY*dt)))
-	dtStep := dt / float64(steps)
+	// Most ticks take one step, and are spared math.Max, a call on amd64; the
+	// builtin answers an infinity beside a NaN otherwise
+	steps, dtStep := 1, dt
+	if dx, dy := math.Abs(k.VelX*dt), math.Abs(k.VelY*dt); dx > bounceStepLimit || dy > bounceStepLimit {
+		steps, dtStep = bounceSteps(math.Max(dx, dy), dt)
+	}
 	stats := BounceStats{Steps: steps}
 
 	// An axis moves, then reflects off its bounds or steps back from a wall; the
-	// cell is kept across the moves, so each floors one coordinate
+	// cell is kept across the moves, so each floors one coordinate. checkWall may
+	// read k or write it: the move is in k before the call, the speed read after it
 	x, y := GridPos(k)
+	move := func(pos, vel *float64, at *int, lo, hi int) {
+		start, was := *pos, *at
+		*pos += *vel * dtStep
+		if cell := cellOf(*pos); cell < lo || cell > hi {
+			*at = edgeCell(cell, lo, hi)
+			*pos = float64(*at) + vmath.CellCenter
+			*vel = -*vel * restitution
+			stats.BoundaryReflections++
+		} else if *at = cell; checkWall(x-headerOffsetX, y-headerOffsetY) {
+			*pos, *at = start, was
+			*vel = -*vel * restitution
+			stats.WallCollisions++
+		}
+	}
 	for range steps {
-		start := k.PreciseX
-		k.PreciseX += k.VelX * dtStep
-		if cell, reflected := reflectCell(&k.PreciseX, &k.VelX, boundMinX, boundMaxX); reflected {
-			stats.BoundaryReflections++
-			k.VelX *= restitution
-			x = cell
-		} else if checkWall(cell-headerOffsetX, y-headerOffsetY) {
-			stats.WallCollisions++
-			k.PreciseX = start
-			k.VelX = -k.VelX * restitution
-		} else {
-			x = cell
-		}
-
-		start = k.PreciseY
-		k.PreciseY += k.VelY * dtStep
-		if cell, reflected := reflectCell(&k.PreciseY, &k.VelY, boundMinY, boundMaxY); reflected {
-			stats.BoundaryReflections++
-			k.VelY *= restitution
-			y = cell
-		} else if checkWall(x-headerOffsetX, cell-headerOffsetY) {
-			stats.WallCollisions++
-			k.PreciseY = start
-			k.VelY = -k.VelY * restitution
-		} else {
-			y = cell
-		}
+		move(&k.PreciseX, &k.VelX, &x, boundMinX, boundMaxX)
+		move(&k.PreciseY, &k.VelY, &y, boundMinY, boundMaxY)
 	}
 	return x, y, stats
 }
 
 // bounceSteps is the sub-steps a tick takes for its longest axis travel, each
-// within bounceStepLimit until the cap
-func bounceSteps(maxDist float64) int {
-	steps := 1
-	if maxDist > bounceStepLimit {
-		steps = int(maxDist/bounceStepLimit) + 1
+// within bounceStepLimit until the cap, and the seconds each lasts
+func bounceSteps(travel, dt float64) (steps int, dtStep float64) {
+	if !(travel > bounceStepLimit) {
+		return 1, dt
 	}
-	return min(steps, bounceMaxSteps)
+	steps = min(int(travel/bounceStepLimit)+1, bounceMaxSteps)
+	return steps, dt / float64(steps)
+}
+
+// edgeCell is the edge of the cells lo..hi that a cell outside them has passed
+func edgeCell(cell, lo, hi int) int {
+	if cell < lo {
+		return lo
+	}
+	return hi
 }
 
 // WallQueryFunc3D returns true if the body whose corner nearest the origin lies
@@ -111,23 +113,22 @@ func IntegrateWithBounce3D(
 ) (vmath.Point3, BounceStats) {
 	k.Vel = k.Vel.Add(k.Accel.Scale(dt))
 
-	steps := bounceSteps(max(math.Abs(k.Vel.X*dt), math.Abs(k.Vel.Y*dt), math.Abs(k.Vel.Z*dt)))
-	dtStep := dt / float64(steps)
+	steps, dtStep := bounceSteps(max(math.Abs(k.Vel.X*dt), math.Abs(k.Vel.Y*dt), math.Abs(k.Vel.Z*dt)), dt)
 	stats := BounceStats{Steps: steps}
 
 	corner := vmath.PointAt3(k.Pos).Sub(headerOffset)
 	move := func(pos, vel *float64, at *int, headerOffset, lo, hi int) {
 		start, was := *pos, *at
 		*pos += *vel * dtStep
-		cell, reflected := reflectCell(pos, vel, lo, hi)
-		*at = cell - headerOffset
-		if reflected {
+		if cell := cellOf(*pos); cell < lo || cell > hi {
+			cell = edgeCell(cell, lo, hi)
+			*pos, *at = float64(cell)+vmath.CellCenter, cell-headerOffset
+			*vel = -*vel * restitution
 			stats.BoundaryReflections++
-			*vel *= restitution
-		} else if checkWall(corner) {
-			stats.WallCollisions++
+		} else if *at = cell - headerOffset; checkWall(corner) {
 			*pos, *at = start, was
 			*vel = -*vel * restitution
+			stats.WallCollisions++
 		}
 	}
 	for range steps {

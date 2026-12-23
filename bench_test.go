@@ -152,6 +152,51 @@ func BenchmarkOrbitArcs(b *testing.B) {
 	})
 }
 
+// BenchmarkNormalizeAngle wraps an angle in the turn, one a turn out and one as far
+// out as a clock in seconds since 1970 turns it
+func BenchmarkNormalizeAngle(b *testing.B) {
+	for _, c := range []struct {
+		name  string
+		angle float64
+	}{{"in", 3.5}, {"out", 7.25}, {"clock", 1.7e9}} {
+		b.Run(c.name, func(b *testing.B) {
+			angle := c.angle
+			for b.Loop() {
+				sinkF = NormalizeAngle(angle)
+			}
+		})
+	}
+}
+
+// BenchmarkRayCenter walks rays of 40 steps in 256 directions
+func BenchmarkRayCenter(b *testing.B) {
+	rng, rays, n := NewFastRand(0x7a), [256]Ray{}, 0
+	for i := range rays {
+		rays[i] = Ray{X: 100, Y: 30, DX: rng.Float64() - 0.5, DY: rng.Float64() - 0.5, Length: 40, Knee: 8, Far: 2}
+	}
+	i := 0
+	for b.Loop() {
+		r := &rays[i&255]
+		for step := 1; step <= r.Length; step++ {
+			x, y := r.Center(step)
+			n += x ^ y
+		}
+		i++
+	}
+	sinkI = int64(n)
+}
+
+// BenchmarkShadowCast lights a quarter of a 200x60 map past scattered walls
+func BenchmarkShadowCast(b *testing.B) {
+	wall := func(x, y int) bool { return x < 0 || y < 0 || x >= 200 || y >= 60 || Mix64(uint64(y*200+x))&15 == 0 }
+	n := 0
+	b.ReportAllocs()
+	for b.Loop() {
+		ShadowCast(100, 30, 1, 0, 0.5, 100, wall, func(x, y int) { n++ })
+	}
+	sinkI = int64(n)
+}
+
 func BenchmarkExpDecay(b *testing.B) {
 	for b.Loop() {
 		sinkF = ExpDecay(bfCount)

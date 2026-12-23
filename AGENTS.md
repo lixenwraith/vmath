@@ -17,8 +17,9 @@ point masses moving over it (`physics`). [README.md](README.md) maps the API and
 ## Scope
 
 - `vmath` imports only the standard library, and `physics` only it and `vmath`.
-  The one pair of build constraints is the floor's (`floor_checked.go`,
-  `floor_direct.go`).
+  The build constraints are two pairs: the floor's (`floor_checked.go`,
+  `floor_direct.go`) and the vectors' (`simd_amd64.go`, `simd_generic.go`), each
+  side of which answers bit for bit as the other.
 - The module is at v0: a change may break the API and takes the next minor
   version; never hold or narrow a fix for backward compatibility.
 
@@ -46,8 +47,10 @@ point masses moving over it (`physics`). [README.md](README.md) maps the API and
 `go build ./...`, `go vet ./...`, the toolchain's gofmt
 (`"$(go env GOROOT)/bin/gofmt" -l`) on changed files and `go test ./...`.
 - `GOAMD64=v3 go test ./...` too, which runs the other side of the floor's build
-  constraint and a fused multiply-add.
+  constraint and a fused multiply-add, and `GOEXPERIMENT=simd go test ./...`, which
+  runs the vectors'. `go vet` compiles their file under the experiment alone.
 - A change to code a fuzz target reads runs that target a minute
   (`go test -run '^$' -fuzz '^FuzzRampCoverSplitsAsAWhole$' -fuzztime=1m`).
-- CI runs gofmt, vet and the `-race` tests, with the `GOAMD64=v3` and `GOARCH=386`
-  tests, the `GOOS=js GOARCH=wasm` build and each fuzz target for ten seconds.
+- CI runs gofmt, vet and the `-race` tests, with the `GOAMD64=v3`, `GOEXPERIMENT=simd`
+  and `GOARCH=386` tests, the `GOOS=js GOARCH=wasm` build and each fuzz target for
+  ten seconds.

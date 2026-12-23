@@ -86,36 +86,34 @@ func NewLine3(p, q Point3) Line3 {
 	if dz < 0 {
 		dz, sz = -dz, -1
 	}
+	drive := uint8(0)
 	switch {
 	case dx >= dy && dx >= dz:
-		return Line3{a: x, b: y, c: z, sa: sx, sb: sy, sc: sz, da: 2 * dx, db: 2 * dy, dc: 2 * dz,
-			eb: 2*dy - dx, ec: 2*dz - dx, steps: dx}
 	case dy >= dz:
-		return Line3{a: y, b: z, c: x, sa: sy, sb: sz, sc: sx, da: 2 * dy, db: 2 * dz, dc: 2 * dx,
-			eb: 2*dz - dy, ec: 2*dx - dy, steps: dy, drive: 1}
+		x, y, z, sx, sy, sz, dx, dy, dz, drive = y, z, x, sy, sz, sx, dy, dz, dx, 1
+	default:
+		x, y, z, sx, sy, sz, dx, dy, dz, drive = z, x, y, sz, sx, sy, dz, dx, dy, 2
 	}
-	return Line3{a: z, b: x, c: y, sa: sz, sb: sx, sc: sy, da: 2 * dz, db: 2 * dx, dc: 2 * dy,
-		eb: 2*dx - dz, ec: 2*dy - dz, steps: dz, drive: 2}
+	return Line3{a: x, b: y, c: z, sa: sx, sb: sy, sc: sz, da: 2 * dx, db: 2 * dy, dc: 2 * dz,
+		eb: 2*dy - dx, ec: 2*dz - dx, steps: dx, drive: drive}
 }
 
 // Advance steps the walk one cell on in place, or leaves it on its end: what a
-// loop over a walk calls, Next copying the walk out and back
+// loop over a walk calls, Next copying the walk out and back. Declare the walk
+// before the loop, whose clause would copy it each turn.
 func (l *Line3) Advance() {
 	if l.steps == 0 {
 		return
 	}
 	l.steps--
 	l.a += l.sa
-	if l.eb > 0 {
-		l.b += l.sb
-		l.eb -= l.da
-	}
-	l.eb += l.db
-	if l.ec > 0 {
-		l.c += l.sc
-		l.ec -= l.da
-	}
-	l.ec += l.dc
+	// All ones where an axis's error term stands above zero: over varied slopes a
+	// branch on it is mispredicted
+	mb, mc := (-l.eb&^l.eb)>>31, (-l.ec&^l.ec)>>31
+	l.b += l.sb & mb
+	l.c += l.sc & mc
+	l.eb += l.db - l.da&mb
+	l.ec += l.dc - l.da&mc
 }
 
 // Next returns the walk one cell on, or the same walk on its end

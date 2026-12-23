@@ -18,14 +18,23 @@ func TestHash64IsFixedAndFoldsSequencesApart(t *testing.T) {
 	}
 }
 
-// FuzzHash64TextFoldsAsItsBytes: a string folds as its bytes do
-func FuzzHash64TextFoldsAsItsBytes(f *testing.F) {
+// FuzzHash64FoldsLittleEndianWords: a string and its bytes fold as their words, eight
+// bytes little-endian, the last short of its high ones, and then their length
+func FuzzHash64FoldsLittleEndianWords(f *testing.F) {
 	for _, s := range []string{"", "a", "0123456789abcdef0"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
-		if NewHash64().Text(s) != NewHash64().Bytes([]byte(s)) {
-			t.Fatalf("%q folds unlike its bytes", s)
+		want, word := NewHash64(), uint64(0)
+		for i := range len(s) {
+			word |= uint64(s[i]) << (8 * (i % 8))
+			if i%8 == 7 || i == len(s)-1 {
+				want, word = want.Word(word), 0
+			}
+		}
+		want = want.Word(uint64(len(s)))
+		if text, bytes := NewHash64().Text(s), NewHash64().Bytes([]byte(s)); text != want || bytes != want {
+			t.Fatalf("%q folds to %x and its bytes to %x, want %x", s, text, bytes, want)
 		}
 	})
 }

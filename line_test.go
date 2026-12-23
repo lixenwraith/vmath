@@ -160,19 +160,25 @@ func BenchmarkLineReference(b *testing.B) {
 	sinkI = int64(len(cells))
 }
 
-// BenchmarkLine3 walks BenchmarkLine's segments through a volume 25 layers deep
+// BenchmarkLine3 walks 4,096 segments of up to 24 cells an axis, more than a branch
+// predictor learns, and reports a segment's share
 func BenchmarkLine3(b *testing.B) {
-	segs, cells := benchSegments(), make([]Point3, 0, 256)
-	b.ReportAllocs()
+	rng, ends, n := NewFastRand(0x13), make([][2]Point3, 4096), 0
+	for i := range ends {
+		for k := range ends[i] {
+			ends[i][k] = Point3{X: rng.Intn(25), Y: rng.Intn(25), Z: rng.Intn(25)}
+		}
+	}
 	for b.Loop() {
-		for i, s := range segs {
-			l := NewLine3(Point3{X: s[0], Y: s[1], Z: i % 25}, Point3{X: s[2], Y: s[3], Z: i * 7 % 25})
-			for cells = append(cells[:0], l.Point()); !l.AtEnd(); cells = append(cells, l.Point()) {
-				l.Advance()
+		for _, e := range ends {
+			l := NewLine3(e[0], e[1])
+			for ; !l.AtEnd(); l.Advance() {
+				n += l.Point().X
 			}
 		}
 	}
-	sinkI = int64(len(cells))
+	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*len(ends)), "ns/line")
+	sinkI = int64(n)
 }
 
 // TestLine3WalksTheLongestSpanOneCellAStep: a walk through a volume starts on a,

@@ -30,9 +30,11 @@ choices. The [README](../README.md) maps the API.
   `Octants` and `CellFootprint`, which no function reads.
 - Within one build on one architecture, the same inputs give the same bits, so a
   caller may keep a result as simulation state and replay it. Changing a result is
-  therefore a behavior change, held to the rule in [AGENTS.md](../AGENTS.md).
+  therefore a behavior change, held to the rule in [AGENTS.md](../AGENTS.md). A
+  build with vectors gives the bits of one without ([§8](#8-vectors)).
 - Across architectures a float may differ: where a multiply fuses into an add
-  (arm64, amd64 at `GOAMD64=v3`), two orders of one sum round apart. An `int` is
+  (arm64, amd64 at `GOAMD64=v3`), two orders of one sum round apart, so programs
+  that compare their state are built at one level. An `int` is
   32 bits on 386, so there an angle past about 1.3e7 radians or a coordinate past
   2^31 converts out of range, and `math.Hypot` runs on the x87.
 - Random draws come from explicit `FastRand` streams. `DeriveSeed(root, label)`
@@ -120,6 +122,14 @@ choices. The [README](../README.md) maps the API.
   that octant and maps the angle back.
 - `ExpDecayLUT` holds e^(−x/30) at 256 points over [0, 512]; `ExpDecay`
   interpolates between two and holds the last past the range.
+- `NormalizeAngle` returns an angle already in the turn as it is, inlined. One of 4
+  or more either way, below 2^66, is a whole number of 2^-50, as 2π is, so its rest
+  is the remainder of a 128-bit integer division: `math.Mod`'s bits, without that
+  loop's pass for every halving (`BenchmarkNormalizeAngle`: in the turn 9.0 to 1.9 ns, a turn out 20 to
+  5.3, a Unix clock's seconds 124 to 5.1).
+- Not built: `Atan2` on one lookup for both octants, 10% faster summed and 11 to 18%
+  slower where the next step waits on it; `CosLUT` read from `SinLUT` a quarter turn
+  on, 8 KB for 645 of its 1,024 entries up to 6e-16 away.
 - A bin is 0.35°, coarser than a path's bend a step or a slow turn that must add
   up, so three forms compute: `Vec3.RotateSinCos` takes the sine and cosine, exact
   with `math.Sincos`'s and one pair for many vectors; `Basis3`'s turns call
@@ -144,7 +154,8 @@ choices. The [README](../README.md) maps the API.
   twice.
 - A new twin takes the suffix its elders carry (`Integrate3D`, `ApplyHoming3D`)
   and stands on the flat form's scalar helper where there is one
-  (`HomingProfile.arrival`, `impulseMagnitude`, `reflectCell`, `bounceSteps`).
+  (`HomingProfile.arrival`, `impulseMagnitude`, `reflectCell`, `bounceSteps`,
+  `cellOf`).
 - Through a volume only: `Vec3.Cross`, `Basis3`, `Perspective` and `FocalLength`.
   A basis's turn rotates two of its axes in the plane they span, as the flat
   `x·cos − y·sin, x·sin + y·cos` does, and leaves the third its bits;
@@ -165,17 +176,25 @@ choices. The [README](../README.md) maps the API.
   its error term, started at twice its span less the longest, stands above zero;
   in one plane it walks the cells `Line` does. Its axes are kept from the longest
   span's on, so a step indexes nothing; too large for registers, it steps in place
-  (`Advance`): `BenchmarkLine3` went from 68 to 10 µs.
+  (`Advance`). The error terms step by a mask, not a branch: over varied segments
+  `BenchmarkLine3` went from 167 to 93 ns a line, and a walk straight along an axis,
+  whose branches a predictor learns, reads a third slower.
 - `GridTraverser` visits every cell a float segment passes, stepping the axis
   whose next boundary is nearer and both where a corner is crossed exactly; an
   axis that reaches the target's cell stops. `GridTraverser3` steps each axis
   short of the target unless another short of it crosses sooner, so in one plane
-  it visits the cells `GridTraverser` does.
+  it visits the cells `GridTraverser` does. A walk of a few cells is mostly its
+  start, which floors each coordinate once and takes its way by a conditional move.
+- `Ray` answers a step at a time. `Center` and `Cell` inline over a function of the
+  fields they read, as the 64-byte receiver was copied each step, and round by
+  adding the float64 under a half and truncating, `math.Round`'s integer on every
+  input: `BenchmarkRayCenter`, 40 steps, went from 1,175 to 192 ns.
 - `ShadowCast` is symmetric shadowcasting clipped to a wedge: an open cell is lit
   where its middle is in sight, a wall where a row reaches it. Where the wedge's
   edge meets a cell boundary, the cell beyond is scanned and not lit, so a gap on
   the edge opens as it would unclipped and two cells there see each other both
-  ways; a whole-number spread never meets one.
+  ways; a whole-number spread never meets one. Its pending rows, 14 at most over
+  random walls, stay on the stack up to 16.
 
 ## 6. Randomness and hashing
 
@@ -190,9 +209,11 @@ choices. The [README](../README.md) maps the API.
 - `Hash64` is xxHash64's round and avalanche: one multiply, rotate and multiply a
   word of eight bytes. `Bytes` and `Text` fold a short tail as one word and the
   length after it, so two sequences folded in turn cannot meet where one ends;
-  only `Sum64` is a hash to compare. It reads about 14 times as fast as FNV-1a on
-  a 181-byte row, 6.4 GB/s against 0.45 (`BenchmarkHash64Row`,
-  `BenchmarkFNVRow`).
+  only `Sum64` is a hash to compare. A short tail is read by loads that overlap. The
+  hash reads about 15 times as fast as FNV-1a on a 181-byte row, 5 GB/s against 0.33
+  (`BenchmarkHash64Row`, `BenchmarkFNVRow`), and imports nothing past `math/bits`:
+  `encoding/binary` loads a word by the same instruction and adds 12 KB to a small
+  program.
 
 ## 7. Physics
 
@@ -208,11 +229,12 @@ choices. The [README](../README.md) maps the API.
   them, so past 9 cells a step they grow, and past 20 one can jump a one-cell
   wall; an axis moves at a time, and a wall restores that axis and turns its
   velocity, scaled by the restitution (1 elastic, 0 sticky). The body's cell is
-  kept across the moves, each flooring one coordinate where four were floored:
-  `BenchmarkIntegrateWithBounce` went from 28 to 23 ns a body, the same state bit
-  for bit over twelve million random steps. A projectile that must not skip a thin
-  wall walks a `Line` or a `GridTraverser` rather than trusting the cell it ends
-  in.
+  kept across the moves, so each floors one coordinate, by a truncation (`cellOf`),
+  and a step within the limit skips the count: `BenchmarkIntegrateWithBounce` went
+  from 35 to 32 ns a body. The wall callback may read or write the body: it is asked
+  with the move made and the velocity not yet turned. A projectile that must not
+  skip a thin wall walks a `Line` or a `GridTraverser` rather than trusting the cell
+  it ends in.
 - Homing pulls toward the target at the profile's acceleration and drags a body
   running over its cruise speed, the drag clamped so it never overshoots. Within
   the arrival radius the acceleration ramps down to `ArrivalAccelMin`, the drag
@@ -241,3 +263,35 @@ choices. The [README](../README.md) maps the API.
   linear repulsion inside a radius; an elastic collision along the line of centers
   with a restitution; and separation of overlapping spheres by mass share, with a
   sixteenth of a cell to spare.
+
+## 8. Vectors
+
+- `simd/archsimd` compiles under `GOEXPERIMENT=simd` alone, which whoever builds the
+  program sets, whatever version `go.mod` names. `simd_amd64.go` holds the kernels
+  of such a build, asked of the CPU for AVX2 at each call, and `simd_generic.go`
+  their stand-ins elsewhere; a kernel does the leading elements and the plain loop
+  the rest, for the same bits. arm64 and wasm take the plain loops, as amd64 does at
+  `GOAMD64=v3`, where those fuse a multiply into an add and the vectors would not.
+- `AppendUnblockedArcs` packs the ring's flags into words and steps from one change
+  of bit to the next, whichever way they are packed: two AVX2 compares for 64 whole,
+  or eight bytes at a time by a multiply. `AppendEllipseGrid` samples the table four
+  angles at a time. ns a call, for the 64 samples of an orbit:
+
+  ```
+                                    before  plain  AVX2
+  AppendUnblockedArcs, walls           207     37    33
+  AppendUnblockedArcs, open             69     17    10
+  AppendEllipseGrid                    168    178   102
+  BenchmarkOrbitArcs/reused            468    252   163
+  ```
+
+- Not built, each measured slower or level: rows of `EllipseDistSq` (a glow's cells
+  1.3 to 1.9 times slower, as the scalar form overlaps the work about it) and four
+  `Mix64` at once (1.8 times), either a batch form of the API; `Centroid` (level); a
+  `Basis3` or `Vec3` in one register (158 ns against 2.4, moved in and out).
+- Go 1.27.5 restores a preempted goroutine's whole vector registers in such a build
+  and leaves their upper halves in use, after which code mixing AVX and SSE can pay
+  for each switch until something clears them. The experiment alone slows what Go
+  writes in AVX, `math.Exp` and so `DecayDt`: from 7 to 830 ns in a tight loop, on a
+  CPU with AVX-512. With `GOAMD64=v3` it slows every fused multiply-add as well,
+  `ApplyHoming` from 23 to 447, so never combine the two.

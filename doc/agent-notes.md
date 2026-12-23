@@ -20,14 +20,18 @@ that proves wrong or that a document now states.
   a subtraction too, on either side, and no test here runs there.
   `GOARCH=arm64 go build -gcflags=-S` shows `FMSUBD` or `FNMSUBD` where it
   happens, and a `float64(…)` around the product stops it.
+- A function that inlines and ends in a product is part of its caller's sum where a
+  build fuses: an early return added to `Smoothstep` kept its own bits and moved
+  tunnel's on arm64, which a test of lone calls cannot see. In the same way
+  `k.VelX += e` through a pointer never fuses at v3 and a local's sum does.
 - `GOOS=js GOARCH=wasm go test` runs under node with `$(go env GOROOT)/lib/wasm`
   on `PATH`, but a container's environment overflows its argument limit: run it
   under `env -i` with `HOME`, `PATH` and `GOCACHE` alone.
 - Whether a build fuses is probed with a multiply-add of a `//go:noinline`
   function's arguments (`fuses`): amd64 folds a package variable's load into its
-  `MULSD`, a form that never fuses at v3. Ubuntu's `qemu-user-static` runs an
-  arm64 or riscv64 test binary here (`qemu-aarch64-static w.test`), fused as the
-  hardware fuses.
+  `MULSD`, a form that never fuses at v3. Ubuntu's `qemu-user` (after
+  `apt-get update`) runs an arm64 or riscv64 test binary here (`qemu-aarch64 w.test`),
+  fused as the hardware fuses.
 
 ## Measuring
 
@@ -38,15 +42,24 @@ that proves wrong or that a document now states.
   build, one fed a variable read 5.5. Feed package variables, and read a loop over
   varied inputs beside the lone call, since inlining and what one iteration waits
   on differ there.
-- Benchmarks in a cloud container move a fifth between runs: build main's and the
-  branch's test binaries (`go test -c`, main's in a `git worktree`) and compare
-  medians of alternating runs.
+- Benchmarks in a cloud container move a fifth between runs, and by half for minutes
+  at a time: build main's and the branch's test binaries (`go test -c`, main's in a
+  `git worktree`) and compare medians and minimums of alternating runs. Where code
+  falls moves a small one by a fifth as well: `Centroid`'s loop reads 26 or 46 ns by
+  the binary it is in. Link with `-ldflags=-randlayout=N` for a few N to tell.
+- A benchmark that sums results hides what the next step waits for, and one over a
+  few inputs is learned by the branch predictor: time a loop shaped as the caller's
+  over thousands of them.
 - The compiler keeps a struct in registers only up to four pointer-words, 32 bytes
   on a 64-bit target and 16 on 386, four fields a level and no array of more than
   one element, which is `Line`'s eight `int32`s in four pairs. A larger walk steps
   in place through a pointer method and names its fields: `Line3` read 68 µs over
   the bench segments as arrays stepped by value, 106 as named fields by value and
-  10 as named fields in place (`Advance`).
+  10 as named fields in place (`Advance`). Such a walk declared in a `for` clause is
+  copied each turn, 20 ns a cell against 8. An inlined method with a value receiver
+  can copy a large struct too: `Ray`'s unexported ones take a pointer or its fields.
+- `Ray.Center` and `Ray.Cell` inline at a cost of 79 of the budget's 80: read
+  `-gcflags=-m=2` after an edit there.
 - `Vec3.Rotate` standing on `RotateSinCos` keeps its bits, on twenty million
   random inputs at both `GOAMD64` levels, but neither inlines, the formula costing
   121 against a budget of 80, and the second call reads 3 to 4% slower, 0.2 ns a
@@ -65,3 +78,18 @@ that proves wrong or that a document now states.
   `moved to heap` confirms. Growing a slice once and writing each element in place
   beats appending one a sample: it took `AppendEllipseGrid` from 620 to 310 ns for
   64 samples, before the table path.
+
+## Vectors
+
+- Random inputs never land a sample on a cell's edge, so they cannot tell a fused
+  multiply-add from a rounded one: search for the radius that puts it there.
+- At every `GOAMD64` the compiler moves scalar floats, zeroes arrays and copies
+  structs by SSE, and one such move in an AVX loop made it 18 times slower. Load a
+  float as a `uint64` through a cast table (`math.Float64bits` still moves it by
+  SSE), declare arrays before the first vector, end on `ClearAVXUpperBits`, and look
+  for `MOVSD`, `MOVUPS` and `XORPS` in the loop with `go tool objdump`.
+- Four 8-byte stores read back as one 32-byte load stall on store forwarding: set
+  lanes with `SetElem` and `SetHi`.
+- `GODEBUG=cpu.avx2=off` runs a vector build's plain paths.
+- A slow reading in a vector build may be the preemption of
+  [design §8](design.md#8-vectors): `GODEBUG=asyncpreemptoff=1` rules it out.
