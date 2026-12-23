@@ -49,17 +49,38 @@ func TestARampCoversTheAreaUnderItsRate(t *testing.T) {
 	}
 }
 
+// TestARampOutsideItsSpanStandsAtItsNearerEnd: one decoded or built with Done below 0
+// or past Span has the rate, the distance and the next ramp of one with Done there
+func TestARampOutsideItsSpanStandsAtItsNearerEnd(t *testing.T) {
+	const from, to, span = 2 * MicroRate, 8 * MicroRate, 3e9
+	for _, c := range []struct{ done, stands int64 }{{-1, 0}, {math.MinInt64, 0}, {span + 5, span}, {math.MaxInt64, span}} {
+		out, at := Ramp{From: from, To: to, Done: c.done, Span: span}, Ramp{From: from, To: to, Done: c.stands, Span: span}
+		for _, dt := range []int64{0, 1e9, 9e9} {
+			d, next := out.Cover(dt)
+			want, wantNext := at.Cover(dt)
+			if d != want || next != wantNext || out.Rate() != at.Rate() || out.EaseTo(0, span) != at.EaseTo(0, span) {
+				t.Errorf("Done %d of %d over %d: %d to %+v at %d, want %d to %+v at %d", c.done, int64(span), dt, d, next, out.Rate(), want, wantNext, at.Rate())
+			}
+		}
+	}
+	if d, next := (Ramp{To: to, Done: -1}).Cover(2); d != 2*to || next != (Ramp{To: to}) {
+		t.Errorf("a ramp of no span covers %d to %+v, want %d at its end", d, next, int64(2*to))
+	}
+}
+
 // FuzzRampCoverSplitsAsAWhole: dt covered in two parts leaves the ramp as dt at
 // once does, and the distances differ by at most dt + 1 rate-nanoseconds, the
 // rate a split reads being truncated to under one unit
 func FuzzRampCoverSplitsAsAWhole(f *testing.F) {
 	f.Add(int64(0), int64(2*MicroRate), int64(0), int64(1e9), int64(4e8), int64(9e8))
 	f.Add(int64(-3*MicroRate), int64(7*MicroRate), int64(1e8), int64(3e8), int64(5e7), int64(1e9))
+	f.Add(int64(0), int64(9e8), int64(-1e8), int64(3e8), int64(5e7), int64(4e8))
 	f.Fuzz(func(t *testing.T, from, to, done, span, a, b int64) {
-		// Rates under 1e9 and times under 4e9 keep every product inside an int64
+		// Rates under 1e9 and times under 4e9 keep every product inside an int64, and
+		// Done reaches a span out either way
 		abs := func(x int64) int64 { return max(x, -x) }
 		from, to, span = from%1e9, to%1e9, abs(span%4e9)
-		done, a, b = abs(done%(span+1)), abs(a%2e9), abs(b%2e9)
+		done, a, b = done%(2*span+1), abs(a%2e9), abs(b%2e9)
 		r := Ramp{From: from, To: to, Done: done, Span: span}
 		d1, r1 := r.Cover(a)
 		d2, r2 := r1.Cover(b)

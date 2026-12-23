@@ -17,9 +17,15 @@ that proves wrong or that a document now states.
   `go test ./...` on amd64 tests the checked index, and `GOAMD64=v3` the direct
   floor and the fused multiply-add a twin's 1e-9 tolerance is for.
 - amd64 at v3 fuses a multiply into an add alone; arm64 and riscv64 fuse one into
-  a subtraction too, on either side, and no test here runs there.
+  a subtraction too, on either side, so a cross product of parallel vectors is no
+  zero there. CI runs no test on either: run both packages' under qemu.
   `GOARCH=arm64 go build -gcflags=-S` shows `FMSUBD` or `FNMSUBD` where it
   happens, and a `float64(…)` around the product stops it.
+- Which product of a sum fuses follows the code around it. Testing a vector's
+  `MagnitudeSq` before normalizing it moved the normal's last bit at v3 and on
+  arm64, and testing its parts (`residue`) did not. The sum may be a caller's own: a
+  new body for an inlined bound moves the damping a caller writes after it, which no
+  lone call shows, so replay a program that inlines it at v3 and on arm64.
 - A function that inlines and ends in a product is part of its caller's sum where a
   build fuses: an early return added to `Smoothstep` kept its own bits and moved
   tunnel's on arm64, which a test of lone calls cannot see. In the same way
@@ -30,8 +36,11 @@ that proves wrong or that a document now states.
 - Whether a build fuses is probed with a multiply-add of a `//go:noinline`
   function's arguments (`fuses`): amd64 folds a package variable's load into its
   `MULSD`, a form that never fuses at v3. Ubuntu's `qemu-user` (after
-  `apt-get update`) runs an arm64 or riscv64 test binary here (`qemu-aarch64 w.test`),
-  fused as the hardware fuses.
+  `apt-get update`) runs an arm64 or riscv64 test binary here
+  (`qemu-aarch64 w.test`), fused as the hardware fuses.
+- What converts a float to an int, indexes by one or walks to one is driven with
+  NaN, both infinities, 1e19 and the ends of each int's range, on amd64, 386 and
+  arm64: each converts them otherwise, so a hang on one is a wrong cell on another.
 
 ## Measuring
 
@@ -58,8 +67,9 @@ that proves wrong or that a document now states.
   10 as named fields in place (`Advance`). Such a walk declared in a `for` clause is
   copied each turn, 20 ns a cell against 8. An inlined method with a value receiver
   can copy a large struct too: `Ray`'s unexported ones take a pointer or its fields.
-- `Ray.Center` and `Ray.Cell` inline at a cost of 79 of the budget's 80: read
-  `-gcflags=-m=2` after an edit there.
+- `Ray.Center` and `Ray.Cell` inline at a cost of 79 of the budget's 80, and the
+  bounces' `move` at 144 of the 160 a closure called more than once has: at 164 it
+  became calls, a bounce a fifth slower. Read `-gcflags=-m=2` after an edit there.
 - `Vec3.Rotate` standing on `RotateSinCos` keeps its bits, on twenty million
   random inputs at both `GOAMD64` levels, but neither inlines, the formula costing
   121 against a budget of 80, and the second call reads 3 to 4% slower, 0.2 ns a

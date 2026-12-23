@@ -283,6 +283,25 @@ func TestAtan2Axes(t *testing.T) {
 	}
 }
 
+// TestAtan2OfInfinitiesAndNaN: an infinite part outweighs a finite one, two lie on
+// the diagonal between them, and a NaN gives a NaN
+func TestAtan2OfInfinitiesAndNaN(t *testing.T) {
+	inf, nan := math.Inf(1), math.NaN()
+	for _, c := range []struct{ dy, dx, want float64 }{
+		{3, inf, 0}, {inf, -3, math.Pi / 2}, {-3, -inf, math.Pi},
+		{inf, inf, math.Pi / 4}, {inf, -inf, 3 * math.Pi / 4}, {-inf, -inf, 5 * math.Pi / 4}, {-inf, inf, 7 * math.Pi / 4},
+	} {
+		if got := Atan2(c.dy, c.dx); math.Abs(got-c.want) > 1e-12 {
+			t.Errorf("Atan2(%v,%v) = %v, want %v", c.dy, c.dx, got, c.want)
+		}
+	}
+	for _, x := range []float64{0, 1, -1, inf, -inf, nan} {
+		if a, b := Atan2(nan, x), Atan2(x, nan); a == a || b == b {
+			t.Errorf("Atan2 of a NaN and %v = %v and %v, want NaN", x, a, b)
+		}
+	}
+}
+
 func TestAtan2AgainstMath(t *testing.T) {
 	// one octant spans 1024 entries: |d atan/dr| <= 1 bounds the error at 1/1023
 	const tol = 0.0025

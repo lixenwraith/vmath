@@ -38,31 +38,24 @@ func ApplyImpulse(k *Kinetic, vx, vy float64) {
 	k.VelY += vy
 }
 
-// cellOf is int(math.Floor(v)) without the test and the call a floor compiles to
-// below GOAMD64=v2, which a bounce would spill its state round: a negative fraction
-// steps down from its truncation, and min keeps the least int, to which amd64, 386,
-// arm64 and wasm convert what lies below it
-func cellOf(v float64) int {
-	i := int(v)
-	if v < float64(i) {
-		i = min(i, i-1)
+// edgeCell is the edge of the cells lo..hi that a coordinate outside them has passed,
+// by any distance, a NaN the first. It compares floats, as past an int's range the
+// coordinate's own cell converts to some other.
+func edgeCell(v float64, lo, hi int) int {
+	if v >= float64(lo) {
+		return hi
 	}
-	return i
+	return lo
 }
 
 // reflectCell is one axis of a bounds reflection over the cells lo..hi, both
 // inclusive: a coordinate past either lands on the center of the edge cell it
 // passed, its velocity flipped, and it returns true
 func reflectCell(pos, vel *float64, lo, hi int) bool {
-	cell := int(math.Floor(*pos))
-	if cell < lo {
-		cell = lo
-	} else if cell > hi {
-		cell = hi
-	} else {
+	if *pos >= float64(lo) && *pos < float64(hi)+1 {
 		return false
 	}
-	*pos = float64(cell) + vmath.CellCenter
+	*pos = float64(edgeCell(*pos, lo, hi)) + vmath.CellCenter
 	*vel = -*vel
 	return true
 }
@@ -106,6 +99,14 @@ func SetGridPos(k *Kinetic, x, y int) {
 // k.Vel.ClampMagnitude.
 type Kinetic3D struct {
 	Pos, Vel, Accel vmath.Vec3
+}
+
+// residue reports whether v is what rounding leaves where parts of a size cancel. It
+// and its callers square nothing: a sum of squares shared with what follows moves its
+// last bit where a multiply fuses into an add.
+func residue(v vmath.Vec3, size float64) bool {
+	margin := vmath.RoundingMargin * size
+	return math.Abs(v.X) <= margin && math.Abs(v.Y) <= margin && math.Abs(v.Z) <= margin
 }
 
 // Integrate3D performs physics integration: v = v + a*dt; p = p + v*dt

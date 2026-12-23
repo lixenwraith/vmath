@@ -146,10 +146,10 @@ func SeparateOverlap3D(posA, posB *vmath.Vec3, radiusA, radiusB, massA, massB fl
 	return true
 }
 
-// ReflectAxis clamps one position component to [lo, hi] and reflects its velocity,
-// scaled by restitution, off the bound it passed
+// ReflectAxis clamps one position component to [lo, hi], a NaN to lo, and reflects its
+// velocity, scaled by restitution, off the bound it passed
 func ReflectAxis(pos, vel *float64, lo, hi, restitution float64) bool {
-	if *pos < lo {
+	if *pos < lo || *pos != *pos {
 		*pos = lo
 		if *vel < 0 {
 			*vel = -*vel * restitution

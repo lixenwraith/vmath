@@ -10,7 +10,7 @@ type HomingProfile struct {
 
 	// Arrival steering (0 = disabled)
 	ArrivalRadius    float64 // Distance at which arrival steering begins (cells)
-	ArrivalDragBoost float64 // Max drag multiplier at target (0 = 1x)
+	ArrivalDragBoost float64 // Extra drag at the target, in multiples of Drag (0 = none, 2 = 3x in all)
 	ArrivalAccelMin  float64 // Minimum accel factor at target (0 = scale to zero, 1 = no scaling)
 
 	// Dead zone snap (0 = use default settling)

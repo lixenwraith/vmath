@@ -65,8 +65,8 @@ const (
 )
 
 // Ramp is a rate easing linearly from From to To over Span units of time, Done of
-// them past, that holds To from there: a scroll's pace as it changes. Integer
-// throughout, so every platform covers the same distance.
+// them past, that holds To from there: a scroll's pace as it changes. A Done below 0
+// stands at the start. Integer throughout, so every platform covers the same distance.
 type Ramp struct {
 	From int64 `json:"from,omitempty"`
 	To   int64 `json:"to"`
@@ -84,27 +84,27 @@ func (r Ramp) EaseTo(to, span int64) Ramp {
 
 // Rate is the rate where the ramp stands
 func (r Ramp) Rate() int64 {
-	if r.Done >= r.Span {
+	done := max(r.Done, 0)
+	if done >= r.Span {
 		return r.To
 	}
-	return r.From + mulDiv(r.To-r.From, r.Done, r.Span)
+	return r.From + mulDiv(r.To-r.From, done, r.Span)
 }
 
 // Cover is the distance the next dt covers, rate times time, and the ramp after it,
 // which keeps To alone once it reaches its end
 func (r Ramp) Cover(dt int64) (int64, Ramp) {
-	dt = max(dt, 0)
-	ease := min(dt, r.Span-r.Done)
-	var dist int64
-	if ease > 0 {
-		from := r.Rate()
-		r.Done += ease
-		dist = (from + r.Rate()) * ease / 2
+	dt, r.Done = max(dt, 0), max(r.Done, 0)
+	if r.Done >= r.Span {
+		return r.To * dt, Ramp{To: r.To}
 	}
+	ease, from := min(dt, r.Span-r.Done), r.Rate()
+	r.Done += ease
+	dist := (from+r.Rate())*ease/2 + r.To*(dt-ease)
 	if r.Done >= r.Span {
 		r = Ramp{To: r.To}
 	}
-	return dist + r.To*(dt-ease), r
+	return dist, r
 }
 
 // mulDiv is a·b/c truncated toward zero for 0 <= b <= c, exact where a·b overflows

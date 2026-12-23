@@ -3,6 +3,8 @@ package physics
 import (
 	"math"
 	"testing"
+
+	"github.com/lixenwraith/vmath"
 )
 
 func TestIntegrateConstantVelocity(t *testing.T) {
@@ -87,6 +89,51 @@ func TestReflectBoundsCombined(t *testing.T) {
 	x, y := posOf(&k)
 	if math.Abs(x-0.5) > 1e-6 || math.Abs(y-9.5) > 1e-6 {
 		t.Fatalf("clamped to (%v,%v), want (0.5,9.5)", x, y)
+	}
+}
+
+// TestABodyFlungAnyDistanceLandsOnTheEdgeItPassed: past an int's range too, a bound
+// and a bounce put a body on the edge cell on its side, a NaN on the first; a bounce
+// takes its 20 sub-steps at any speed, and in a volume as many as its flat twin
+func TestABodyFlungAnyDistanceLandsOnTheEdgeItPassed(t *testing.T) {
+	wall := func(int, int) bool { return false }
+	for _, v := range []float64{10, 3e9, 0x1p63, 1e300, math.Inf(1), -0.5, -3e9, -1e300, math.Inf(-1), math.NaN()} {
+		edge := 0.5
+		if v > 0 {
+			edge = 9.5
+		}
+		at := vmath.Vec3{X: v, Y: v, Z: v}
+		held, damped, bounced := kin{PreciseX: v, PreciseY: v}, kin{PreciseX: v, PreciseY: v}, kin{PreciseX: v, PreciseY: v}
+		held3, bounced3 := Kinetic3D{Pos: at}, Kinetic3D{Pos: at}
+		ReflectBounds(&held, 10, 10)
+		ReflectBoundsDampedX(&damped, 0, 9, 0.5)
+		ReflectBoundsDampedY(&damped, 0, 9, 0.5)
+		box := vmath.Box{Width: 10, Height: 10, Depth: 10}
+		ReflectBounds3D(&held3, box, 0.5)
+		x, y, _ := IntegrateWithBounce(&bounced, tickDt, 0, 0, 0, 9, 0, 9, 0.5, wall)
+		c, _ := IntegrateWithBounce3D(&bounced3, tickDt, vmath.Point3{}, box, 0.5, func(vmath.Point3) bool { return false })
+		want, cell := vmath.Vec3{X: edge, Y: edge, Z: edge}, int(edge)
+		for i, k := range []kin{held, damped, bounced} {
+			if k.PreciseX != edge || k.PreciseY != edge {
+				t.Errorf("body %d at %v lands on (%v,%v), want %v", i, v, k.PreciseX, k.PreciseY, edge)
+			}
+		}
+		if held3.Pos != want || bounced3.Pos != want || x != cell || y != cell || c != (vmath.Point3{X: cell, Y: cell, Z: cell}) {
+			t.Errorf("a body at %v lands on %v, %v, (%d,%d) and %v, want %v", v, held3.Pos, bounced3.Pos, x, y, c, edge)
+		}
+
+		if math.Abs(v) <= 1e3 || v != v {
+			continue
+		}
+		for _, beside := range []float64{0, math.NaN()} {
+			fast := kin{PreciseX: 5, PreciseY: 5, VelX: v, VelY: beside}
+			fast3 := Kinetic3D{Pos: vmath.Vec3{X: 5, Y: 5, Z: 5}, Vel: vmath.Vec3{X: v, Y: beside}}
+			_, _, s := IntegrateWithBounce(&fast, 1, 0, 0, 0, 9, 0, 9, 0.5, wall)
+			_, s3 := IntegrateWithBounce3D(&fast3, 1, vmath.Point3{}, box, 0.5, func(vmath.Point3) bool { return false })
+			if s.Steps != s3.Steps || beside == 0 && s.Steps != bounceMaxSteps {
+				t.Errorf("at %v and %v cells a second a bounce takes %d and %d sub-steps, want %d of an infinity alone", v, beside, s.Steps, s3.Steps, bounceMaxSteps)
+			}
+		}
 	}
 }
 
