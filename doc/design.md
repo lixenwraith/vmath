@@ -305,12 +305,15 @@ choices. The [README](../README.md) maps the API.
   ```
 
 - Not built, each measured slower or level: rows of `EllipseDistSq` (a glow's cells
-  1.3 to 1.9 times slower, as the scalar form overlaps the work about it) and four
-  `Mix64` at once (1.8 times), either a batch form of the API; `Centroid` (level); a
-  `Basis3` or `Vec3` in one register (158 ns against 2.4, moved in and out).
-- Go 1.27.5 restores a preempted goroutine's whole vector registers in such a build
-  and leaves their upper halves in use, after which code mixing AVX and SSE can pay
-  for each switch until something clears them. The experiment alone slows what Go
-  writes in AVX, `math.Exp` and so `DecayDt`: from 7 to 830 ns in a tight loop, on a
-  CPU with AVX-512. With `GOAMD64=v3` it slows every fused multiply-add as well,
-  `ApplyHoming` from 23 to 447, so never combine the two.
+  1.1 to 1.9 times slower, as the scalar form overlaps the work about it) and four
+  `Mix64` at once (1.8 times), either a batch form of the API; `Centroid` (twice as
+  fast at 32 cells, level over the few its callers pass); a `Basis3` or `Vec3` in one
+  register (158 ns against 2.4, moved in and out).
+- Go 1.27.5 restores a goroutine preempted by a signal with its whole vector
+  registers in such a build and leaves their upper halves in use, after which code
+  mixing AVX and SSE can pay for each switch until something clears them. A loop with
+  no Go call in it meets that on any number of cores; one with a call yields there
+  first, except in a process held to one core. The experiment alone slows what Go
+  writes in AVX, `math.Exp` and so `DecayDt`: a bare loop of it reads 8 ns or, in half
+  its runs, up to 750, on a CPU with AVX-512. With `GOAMD64=v3` it slows every fused
+  multiply-add as well, `ApplyHoming` from 24 to 355, so never combine the two.

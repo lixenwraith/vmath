@@ -102,4 +102,7 @@ that proves wrong or that a document now states.
   lanes with `SetElem` and `SetHi`.
 - `GODEBUG=cpu.avx2=off` runs a vector build's plain paths.
 - A slow reading in a vector build may be the preemption of
-  [design §8](design.md#8-vectors): `GODEBUG=asyncpreemptoff=1` rules it out.
+  [design §8](design.md#8-vectors): `GODEBUG=asyncpreemptoff=1` rules it out. A
+  benchmark pinned to one core meets it where the program it stands for would not,
+  vif's storm halo reading 87 µs pinned and 16 free: time a vector build on two cores
+  or more.
