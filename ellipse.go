@@ -3,9 +3,10 @@ package vmath
 import "math"
 
 // EllipseDistSq returns normalized squared distance for ellipse containment
-// Result <= 1.0 means point is inside ellipse
+// Result <= 1.0 means point is inside ellipse. Its products round before they add, so
+// a point on the edge falls to one side of it on every target.
 func EllipseDistSq(dx, dy, invRxSq, invRySq float64) float64 {
-	return dx*dx*invRxSq + dy*dy*invRySq
+	return float64(dx*dx*invRxSq) + float64(dy*dy*invRySq)
 }
 
 // EllipseContains returns true if point (dx, dy) is inside or on ellipse boundary
@@ -47,7 +48,7 @@ func EllipsoidInvRadiiSq(rx, ry, rz float64) Vec3 {
 // EllipsoidDistSq returns normalized squared distance for ellipsoid containment
 // Result <= 1.0 means the offset d is inside the ellipsoid
 func EllipsoidDistSq(d, invRadiiSq Vec3) float64 {
-	return d.X*d.X*invRadiiSq.X + d.Y*d.Y*invRadiiSq.Y + d.Z*d.Z*invRadiiSq.Z
+	return float64(d.X*d.X*invRadiiSq.X) + float64(d.Y*d.Y*invRadiiSq.Y) + float64(d.Z*d.Z*invRadiiSq.Z)
 }
 
 // EllipsoidContains returns true if offset d is inside or on the ellipsoid boundary

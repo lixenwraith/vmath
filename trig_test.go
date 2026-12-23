@@ -39,7 +39,7 @@ func TestSinCosAgainstMath(t *testing.T) {
 	}
 }
 
-var update = flag.Bool("update", false, "write lut_table.go from the tables' formulas")
+var update = flag.Bool("update", false, "write what the test reads, lut_table.go or testdata/amd64.json")
 
 // fuses reports whether this build fuses a multiply into an add: a*b+c at
 // (1+2^-30, 1-2^-30, -1) is zero rounded twice and -2^-60 fused

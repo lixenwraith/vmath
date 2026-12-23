@@ -45,6 +45,9 @@ Go 1.27.5 or newer; no dependencies.
   ways: `Aspect.FromCircular` makes the y rows.
 - `Aspect` is a cell's width over its height. Geometry is authored at
   `RefAspect`, 0.5 for a terminal cell, and its vertical extents scale through it.
+- A cell or a yes or no is the same on every architecture, for a point exactly on an
+  edge too, and floats agree there to their last few bits:
+  [design §2](doc/design.md#2-determinism).
 - Randomness enters as a `*FastRand` the caller owns and walls as callbacks:
   nothing reads a clock, a global stream or a map's order.
 - `Append…` forms write into the caller's slice and walks are values, so a caller

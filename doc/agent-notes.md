@@ -18,14 +18,18 @@ that proves wrong or that a document now states.
   floor and the fused multiply-add a twin's 1e-9 tolerance is for.
 - amd64 at v3 fuses a multiply into an add alone; arm64 and riscv64 fuse one into
   a subtraction too, on either side, so a cross product of parallel vectors is no
-  zero there. CI runs no test on either: run both packages' under qemu.
+  zero there. CI tests arm64 alone of the two: run riscv64's under qemu.
   `GOARCH=arm64 go build -gcflags=-S` shows `FMSUBD` or `FNMSUBD` where it
-  happens, and a `float64(…)` around the product stops it.
-- Which product of a sum fuses follows the code around it. Testing a vector's
-  `MagnitudeSq` before normalizing it moved the normal's last bit at v3 and on
-  arm64, and testing its parts (`residue`) did not. The sum may be a caller's own: a
-  new body for an inlined bound moves the damping a caller writes after it, which no
-  lone call shows, so replay a program that inlines it at v3 and on arm64.
+  happens, and a `float64(…)` around the product stops it. Doubling a product by
+  adding it to itself, as a division by 0.5 compiles, rounds alike fused or not.
+- Vectors drawn at random are never parallel, so they do not show a sum that cancels
+  on one target and leaves rounding on another: draw some along those before them,
+  as `drawer` does.
+- Which product of a sum fuses follows the code around it: one shared with a test
+  before it fused otherwise, and moved what followed by a last bit at v3 and on
+  arm64. The sum may be a caller's own: a new body for an inlined bound moves the
+  damping a caller writes after it, which no lone call shows, so replay a program
+  that inlines it at v3 and on arm64.
 - A function that inlines and ends in a product is part of its caller's sum where a
   build fuses: an early return added to `Smoothstep` kept its own bits and moved
   tunnel's on arm64, which a test of lone calls cannot see. In the same way
@@ -102,4 +106,7 @@ that proves wrong or that a document now states.
   lanes with `SetElem` and `SetHi`.
 - `GODEBUG=cpu.avx2=off` runs a vector build's plain paths.
 - A slow reading in a vector build may be the preemption of
-  [design §8](design.md#8-vectors): `GODEBUG=asyncpreemptoff=1` rules it out.
+  [design §8](design.md#8-vectors): `GODEBUG=asyncpreemptoff=1` rules it out. A
+  benchmark pinned to one core meets it where the program it stands for would not,
+  vif's storm halo reading 87 µs pinned and 16 free: time a vector build on two cores
+  or more.

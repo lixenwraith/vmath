@@ -251,7 +251,7 @@ func (r *Ray) Widen(near, far float64, aspect Aspect) {
 	default:
 		per = run / math.Abs(aspect.Circular(r.DY))
 	}
-	r.Near, r.Far = sideCells((near*per-1)/2), sideCells((far*per-1)/2)
+	r.Near, r.Far = sideCells((float64(near*per)-1)/2), sideCells((float64(far*per)-1)/2)
 }
 
 // sideCells is side cells rounded, none for a count below one or that no int holds
@@ -350,19 +350,20 @@ func ShadowCast(x, y, dx, dy int, spread float64, reach int, opaque func(x, y in
 			continue
 		}
 		d := float64(r.depth)
-		lo, hi := int(math.Floor(d*r.start+0.5)), int(math.Ceil(d*r.end-0.5))
+		start, end := float64(d*r.start), float64(d*r.end) // rounded, so every target meets the same boundaries
+		lo, hi := int(math.Floor(start+0.5)), int(math.Ceil(end-0.5))
 		first, last := lo, hi
-		if r.outStart && d*r.start+0.5 == float64(lo) {
+		if r.outStart && start+0.5 == float64(lo) {
 			first--
 		}
-		if r.outEnd && d*r.end-0.5 == float64(hi) {
+		if r.outEnd && end-0.5 == float64(hi) {
 			last++
 		}
 		cx, cy := x+r.depth*dx+first*px, y+r.depth*dy+first*py
 		wasWall := true
 		for col := first; col <= last; col, cx, cy = col+1, cx+px, cy+py {
 			wall := opaque(cx, cy)
-			if col >= lo && col <= hi && (wall || float64(col) >= d*r.start && float64(col) <= d*r.end) {
+			if col >= lo && col <= hi && (wall || float64(col) >= start && float64(col) <= end) {
 				lit(cx, cy)
 			}
 			if col > first && wall != wasWall {

@@ -16,12 +16,14 @@ func Normalize2D(x, y float64) (float64, float64) {
 // math.Sqrt over math.Hypot: grid magnitudes are nowhere near float64
 // overflow, and Hypot's rescaling costs about 1.7 times as much
 func Magnitude(x, y float64) float64 {
-	return math.Sqrt(x*x + y*y)
+	return math.Sqrt(MagnitudeSq(x, y))
 }
 
-// MagnitudeSq returns squared magnitude without sqrt
+// MagnitudeSq returns squared magnitude without sqrt. Its products round before they
+// add, as float64() has them: fused, some targets would put a length at a limit on the
+// other side of it.
 func MagnitudeSq(x, y float64) float64 {
-	return x*x + y*y
+	return float64(x*x) + float64(y*y)
 }
 
 // ClampMagnitude limits vector to maxMag while preserving direction
