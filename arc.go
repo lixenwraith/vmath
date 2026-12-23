@@ -2,7 +2,9 @@ package vmath
 
 import (
 	"math"
+	"math/bits"
 	"slices"
+	"unsafe"
 )
 
 // ArcSegment represents a contiguous unblocked arc on an ellipse in radians
@@ -31,15 +33,18 @@ func AppendEllipseGrid(dst [][2]int, centerX, centerY int, radiusX, radiusY floa
 	n := len(dst)
 	dst = slices.Grow(dst, count)[:n+count]
 	cells := dst[n:]
-	stride, angleStep, table := LUTSize/count, TwoPi/float64(count), LUTSize%count == 0
-	for i := range cells {
-		var cos, sin float64
-		if table {
-			cos, sin = CosLUT[i*stride], SinLUT[i*stride]
-		} else {
-			cos, sin = math.Cos(float64(i)*angleStep), math.Sin(float64(i)*angleStep)
+	if LUTSize%count == 0 {
+		stride := LUTSize / count
+		for i := ellipseCells(cells, cx, cy, radiusX, radiusY, stride); i < len(cells); i++ {
+			bin := i * stride & LUTMask
+			cells[i] = [2]int{int(math.Floor(cx + CosLUT[bin]*radiusX)), int(math.Floor(cy + SinLUT[bin]*radiusY))}
 		}
-		cells[i][0], cells[i][1] = int(math.Floor(cx+cos*radiusX)), int(math.Floor(cy+sin*radiusY))
+		return dst
+	}
+	angleStep := TwoPi / float64(count)
+	for i := range cells {
+		sin, cos := math.Sincos(float64(i) * angleStep)
+		cells[i] = [2]int{int(math.Floor(cx + cos*radiusX)), int(math.Floor(cy + sin*radiusY))}
 	}
 	return dst
 }
@@ -50,42 +55,61 @@ func FindUnblockedArcs(blocked []bool) []ArcSegment { return AppendUnblockedArcs
 // AppendUnblockedArcs is FindUnblockedArcs into dst's storage
 func AppendUnblockedArcs(dst []ArcSegment, blocked []bool) []ArcSegment {
 	n := len(blocked)
-	firstBlocked, free := -1, 0
-	for i, b := range blocked {
-		if !b {
-			free++
-		} else if firstBlocked < 0 {
-			firstBlocked = i
-		}
-	}
-	if free == 0 {
+	if n == 0 {
 		return dst
 	}
-	if firstBlocked < 0 {
-		return append(dst, ArcSegment{StartAngle: 0, EndAngle: TwoPi, Length: TwoPi})
-	}
-
-	// From the first blocked sample round, so no segment wraps the walk's end
+	// The samples pass as bits, 64 at a time, and a bit unlike the one before it opens
+	// or closes a free run. A run open at the end goes on round to the first blocked
+	// sample, as does one the start cut, so both close last, as one.
 	angleStep := TwoPi / float64(n)
-	inSegment := false
-	segStart := 0
-	for offset := range n {
-		i := firstBlocked + offset
-		if i >= n {
-			i -= n
-		}
-		if !blocked[i] && !inSegment {
-			segStart = i
-			inSegment = true
-		} else if blocked[i] && inSegment {
-			dst = append(dst, buildSegment(segStart, i, angleStep))
-			inSegment = false
+	first, start, last := -1, -1, uint64(1)
+	if blocked[0] {
+		first = 0
+	}
+	for base := 0; base < n; base += 64 {
+		size := min(n-base, 64)
+		word := flagBits(blocked[base : base+size])
+		turns := (word ^ (word<<1 | last)) & (math.MaxUint64 >> (64 - size))
+		last = word >> 63
+		for ; turns != 0; turns &= turns - 1 {
+			i := base + bits.TrailingZeros64(turns)
+			if start < 0 {
+				start = i
+				continue
+			}
+			if first < 0 {
+				first = i
+			} else {
+				dst = append(dst, buildSegment(start, i, angleStep))
+			}
+			start = -1
 		}
 	}
-	if inSegment {
-		dst = append(dst, buildSegment(segStart, firstBlocked, angleStep))
+	switch {
+	case first < 0:
+		return append(dst, ArcSegment{StartAngle: 0, EndAngle: TwoPi, Length: TwoPi})
+	case start >= 0:
+		return append(dst, buildSegment(start, first, angleStep))
+	case first > 0:
+		return append(dst, buildSegment(0, first, angleStep))
 	}
 	return dst
+}
+
+// packFlags is up to 64 flags as bits, the first the lowest: eight bytes of 0 or 1,
+// as a bool is held, multiplied into the top byte at a time
+func packFlags(flags []bool) (word uint64) {
+	b := unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(flags))), len(flags))
+	i := 0
+	for ; len(b) >= 8; b, i = b[8:], i+8 {
+		eight := uint64(b[0]) | uint64(b[1])<<8 | uint64(b[2])<<16 | uint64(b[3])<<24 |
+			uint64(b[4])<<32 | uint64(b[5])<<40 | uint64(b[6])<<48 | uint64(b[7])<<56
+		word |= eight * 0x0102040810204080 >> 56 << (i & 63)
+	}
+	for k, flag := range b {
+		word |= uint64(flag) << ((i + k) & 63)
+	}
+	return word
 }
 
 func buildSegment(start, end int, angleStep float64) ArcSegment {
@@ -116,7 +140,28 @@ func IsFullCircle(segments []ArcSegment) bool {
 // NormalizeAngle wraps angle to [0, 2π): an angle within 5e-16 below a whole
 // number of turns, whose sum with 2π rounds up to it, wraps to 0
 func NormalizeAngle(angle float64) float64 {
-	angle = math.Mod(angle, TwoPi)
+	if angle >= 0 && angle < TwoPi {
+		return angle
+	}
+	return wrapAngle(angle)
+}
+
+// turnUnits is 2π in units of 2^-50, its last place. An angle of 4 or more is a
+// whole number of them too, so its rest is a remainder of integers, and exact.
+const turnUnits = 0x1921FB54442D18
+
+// wrapAngle is NormalizeAngle of an angle outside the turn, apart so that the check
+// inlines. The rest is math.Mod's to the bit, without a pass of its loop for every
+// halving of the angle.
+func wrapAngle(angle float64) float64 {
+	b := math.Float64bits(angle)
+	if e := int(b>>52&0x7FF) - (1023 + 2); e >= 64 {
+		angle = math.Mod(angle, TwoPi)
+	} else if e >= 0 {
+		m := b&(1<<52-1) | 1<<52
+		_, rest := bits.Div64(m>>(64-e), m<<e, turnUnits)
+		angle = math.Copysign(float64(int64(rest))*0x1p-50, angle)
+	}
 	if angle < 0 {
 		angle += TwoPi
 		if angle == TwoPi {
@@ -157,7 +202,11 @@ func AppendDistributedAngles(dst []float64, segments []ArcSegment, count int) []
 	for i := range count {
 		angle := 0.0
 		if totalArc > 0 {
-			angle = arcPositionToAngle(segments, math.Mod(startOffset+float64(i)*spacing, totalArc))
+			pos := startOffset + float64(i)*spacing
+			if pos >= totalArc {
+				pos = math.Mod(pos, totalArc)
+			}
+			angle = arcPositionToAngle(segments, pos)
 		}
 		dst = append(dst, angle)
 	}
@@ -187,7 +236,7 @@ func AngleToEllipsePos(angle, centerX, centerY, radiusX, radiusY float64) (float
 // AngleToGridPos converts angle to grid coordinates on ellipse
 func AngleToGridPos(angle float64, centerX, centerY int, radiusX, radiusY float64) (int, int) {
 	cx, cy := (Point{X: centerX, Y: centerY}).Center()
-	px, py := AngleToEllipsePos(angle, cx, cy, radiusX, radiusY)
-	p := PointAt(px, py)
+	sin, cos := math.Sincos(angle)
+	p := PointAt(cx+cos*radiusX, cy+sin*radiusY)
 	return p.X, p.Y
 }

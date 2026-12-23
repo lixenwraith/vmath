@@ -21,7 +21,7 @@ whose motion, collisions, sight and randomness run on it, and moved out of vif's
 go get github.com/lixenwraith/vmath
 ```
 
-Go 1.27.4 or newer; no dependencies.
+Go 1.27.5 or newer; no dependencies.
 
 ## Conventions
 
@@ -48,7 +48,13 @@ Go 1.27.4 or newer; no dependencies.
 - Randomness enters as a `*FastRand` the caller owns and walls as callbacks:
   nothing reads a clock, a global stream or a map's order.
 - `Append…` forms write into the caller's slice and walks are values, so a caller
-  stepping every tick allocates nothing; `ShadowCast` alone keeps a stack of rows.
+  stepping every tick allocates nothing. A walk stepped in place (`GridTraverser`,
+  `Line3`) is declared before its loop: a `for` clause copies it each turn.
+- A build with `GOEXPERIMENT=simd` samples an orbit of 64 (`AppendEllipseGrid`,
+  `AppendUnblockedArcs`) on AVX2 where the CPU has it, for the plain loops' bits.
+  Whoever builds the program sets it, as they do `GOAMD64`; a module cannot. Go
+  1.27.5's experiment can slow `math.Exp`, so `DecayDt`:
+  [design §8](doc/design.md#8-vectors).
 
 ## vmath
 

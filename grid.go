@@ -2,7 +2,8 @@ package vmath
 
 import "math"
 
-// GridTraverser implements a zero-allocation iterator for Supercover DDA grid traversal
+// GridTraverser implements a zero-allocation iterator for Supercover DDA grid
+// traversal. Declare it before the loop it runs, whose clause would copy it each turn.
 type GridTraverser struct {
 	currX, currY     int
 	targetX, targetY int
@@ -12,44 +13,45 @@ type GridTraverser struct {
 	tDeltaX, tDeltaY float64
 
 	started bool
-	done    bool
 }
 
 // NewGridTraverser creates a new iterator from (x1, y1) to (x2, y2) in float64 space
 func NewGridTraverser(x1, y1, x2, y2 float64) GridTraverser {
-	start, target := PointAt(x1, y1), PointAt(x2, y2)
-	t := GridTraverser{currX: start.X, currY: start.Y, targetX: target.X, targetY: target.Y}
-	t.stepX, t.tMaxX, t.tDeltaX = traverseAxis(x1, x2-x1)
-	t.stepY, t.tMaxY, t.tDeltaY = traverseAxis(y1, y2-y1)
-	return t
+	fx, fy := math.Floor(x1), math.Floor(y1)
+	target := PointAt(x2, y2)
+	stepX, tMaxX, tDeltaX := traverseAxis(x1, fx, x2-x1)
+	stepY, tMaxY, tDeltaY := traverseAxis(y1, fy, y2-y1)
+	return GridTraverser{
+		currX: int(fx), currY: int(fy), targetX: target.X, targetY: target.Y,
+		stepX: stepX, stepY: stepY, tMaxX: tMaxX, tMaxY: tMaxY, tDeltaX: tDeltaX, tDeltaY: tDeltaY,
+	}
 }
 
-// traverseAxis is one axis of a traversal from a over d: its unit step, and the
-// segment's parameter at its first cell boundary and from one boundary to the next
-func traverseAxis(a, d float64) (step int, tMax, tDelta float64) {
+// traverseAxis is one axis of a traversal from a, whose floor is given, over d: its
+// unit step, and the segment's parameter at its first cell boundary and from one
+// boundary to the next
+func traverseAxis(a, floor, d float64) (step int, tMax, tDelta float64) {
 	if d == 0 {
 		return 1, math.MaxFloat64, 0
 	}
 	tDelta = math.Abs(1.0 / d)
+	// Both gaps are taken and one kept as bits, by a conditional move: a segment's
+	// way is a coin toss to a branch
+	step, gap, back := 1, math.Float64bits(floor+1.0-a), math.Float64bits(a-floor)
 	if d < 0 {
-		return -1, (a - math.Floor(a)) * tDelta, tDelta
+		step, gap = -1, back
 	}
-	return 1, (math.Floor(a) + 1.0 - a) * tDelta, tDelta
+	return step, math.Float64frombits(gap) * tDelta, tDelta
 }
 
 // Next advances to the next cell the segment passes, the first call keeping the
 // start, and is false once the target's cell has been visited
 func (t *GridTraverser) Next() bool {
-	if t.done {
-		return false
-	}
 	if !t.started {
 		t.started = true
 		return true
 	}
-
 	if t.currX == t.targetX && t.currY == t.targetY {
-		t.done = true
 		return false
 	}
 
@@ -94,29 +96,30 @@ func (t *GridTraverser) Pos() (int, int) {
 type GridTraverser3 struct {
 	curr, target, step Point3
 	tMax, tDelta       Vec3
-	started, done      bool
+	started            bool
 }
 
 // NewGridTraverser3 creates a new iterator from a to b in float64 space
 func NewGridTraverser3(a, b Vec3) GridTraverser3 {
-	t := GridTraverser3{curr: PointAt3(a), target: PointAt3(b)}
-	t.step.X, t.tMax.X, t.tDelta.X = traverseAxis(a.X, b.X-a.X)
-	t.step.Y, t.tMax.Y, t.tDelta.Y = traverseAxis(a.Y, b.Y-a.Y)
-	t.step.Z, t.tMax.Z, t.tDelta.Z = traverseAxis(a.Z, b.Z-a.Z)
-	return t
+	fx, fy, fz := math.Floor(a.X), math.Floor(a.Y), math.Floor(a.Z)
+	target := PointAt3(b)
+	stepX, tMaxX, tDeltaX := traverseAxis(a.X, fx, b.X-a.X)
+	stepY, tMaxY, tDeltaY := traverseAxis(a.Y, fy, b.Y-a.Y)
+	stepZ, tMaxZ, tDeltaZ := traverseAxis(a.Z, fz, b.Z-a.Z)
+	return GridTraverser3{
+		curr: Point3{X: int(fx), Y: int(fy), Z: int(fz)}, target: target,
+		tMax: Vec3{X: tMaxX, Y: tMaxY, Z: tMaxZ}, tDelta: Vec3{X: tDeltaX, Y: tDeltaY, Z: tDeltaZ},
+		step: Point3{X: stepX, Y: stepY, Z: stepZ},
+	}
 }
 
 // Next moves to the next cell the segment passes, as GridTraverser.Next does
 func (t *GridTraverser3) Next() bool {
-	if t.done {
-		return false
-	}
 	if !t.started {
 		t.started = true
 		return true
 	}
 	if t.curr == t.target {
-		t.done = true
 		return false
 	}
 	// least is the soonest crossing among the axes short of the target
@@ -174,25 +177,51 @@ type Ray struct {
 	Near, Far    int
 }
 
-func (r Ray) xMajor() bool { return math.Abs(r.DX) >= math.Abs(r.DY) }
+func (r *Ray) xMajor() bool { return math.Abs(r.DX) >= math.Abs(r.DY) }
 
-// minorAt is the line's minor-axis offset at step i
-func (r Ray) minorAt(i int) int {
-	if r.DX == 0 && r.DY == 0 {
-		return 0
+// minorAt is a line's offset across its major axis at step i, its direction
+// running minor for every major
+func minorAt(i int, minor, major float64) int {
+	return roundInt(float64(i) * minor / math.Abs(major))
+}
+
+// roundInt is int(math.Round(x)): a half goes away from zero, which adding the
+// float64 under a half and truncating does, where a half itself would carry the
+// float64 under it to 1
+func roundInt(x float64) int {
+	const half = 0.49999999999999994
+	if x < 0 {
+		return int(x - half)
 	}
-	if r.xMajor() {
-		return int(math.Round(float64(i) * r.DY / math.Abs(r.DX)))
+	return int(x + half)
+}
+
+// signInt is int(Sign(x))
+func signInt(x float64) int {
+	s := 0
+	if x > 0 {
+		s = 1
 	}
-	return int(math.Round(float64(i) * r.DX / math.Abs(r.DY)))
+	if x < 0 {
+		s = -1
+	}
+	return s
 }
 
 // Center returns the line's cell at step i
-func (r Ray) Center(i int) (int, int) {
-	if r.xMajor() {
-		return r.X + i*int(Sign(r.DX)), r.Y + r.minorAt(i)
+func (r Ray) Center(i int) (int, int) { return rayCell(r.X, r.Y, i, 0, r.DX, r.DY) }
+
+// rayCell is Cell on the fields it reads, passed in registers where the receiver
+// would be copied to the stack
+func rayCell(x, y, i, across int, dx, dy float64) (int, int) {
+	if math.Abs(dx) >= math.Abs(dy) {
+		if dx != 0 {
+			x += i * signInt(dx)
+			y += minorAt(i, dy, dx)
+		}
+		return x, y + across
 	}
-	return r.X + r.minorAt(i), r.Y + i*int(Sign(r.DY))
+	return x + minorAt(i, dx, dy) + across, y + i*signInt(dy)
 }
 
 // Widen sets the cells the ray spans either side of its line so that it stands
@@ -209,8 +238,8 @@ func (r *Ray) Widen(near, far float64, aspect Aspect) {
 	default:
 		per = run / math.Abs(aspect.Circular(r.DY))
 	}
-	r.Near = max(int(math.Round((near*per-1)/2)), 0)
-	r.Far = max(int(math.Round((far*per-1)/2)), 0)
+	r.Near = max(roundInt((near*per-1)/2), 0)
+	r.Far = max(roundInt((far*per-1)/2), 0)
 }
 
 // Pace is the columns on screen a step along the ray covers
@@ -239,24 +268,21 @@ func (r Ray) Across() (dx, dy int) {
 }
 
 // Cell returns the cell `across` cells to the side of the line at step i
-func (r Ray) Cell(i, across int) (int, int) {
-	x, y := r.Center(i)
-	if r.xMajor() {
-		return x, y + across
-	}
-	return x + across, y
-}
+func (r Ray) Cell(i, across int) (int, int) { return rayCell(r.X, r.Y, i, across, r.DX, r.DY) }
 
 // Contains reports whether a cell lies inside the ray
 func (r Ray) Contains(x, y int) bool {
-	if r.DX == 0 && r.DY == 0 {
+	i, off, major, minor := x-r.X, y-r.Y, r.DX, r.DY
+	if !r.xMajor() {
+		i, off, major, minor = off, i, minor, major
+	}
+	if major < 0 {
+		i = -i
+	}
+	if i < 1 || i > r.Length || !(math.Abs(major) > 0) {
 		return false
 	}
-	i, off := (x-r.X)*int(Sign(r.DX)), y-r.Y
-	if !r.xMajor() {
-		i, off = (y-r.Y)*int(Sign(r.DY)), x-r.X
-	}
-	return i >= 1 && i <= r.Length && IntAbs(off-r.minorAt(i)) <= r.Half(i)
+	return IntAbs(off-minorAt(i, minor, major)) <= r.Half(i)
 }
 
 // Run is how many steps the ray runs before the first cell blocked reports, limit
@@ -292,7 +318,8 @@ func ShadowCast(x, y, dx, dy int, spread float64, reach int, opaque func(x, y in
 	}
 	px, py := IntAbs(dy), IntAbs(dx)
 	slope := func(depth, col int) float64 { return float64(2*col-1) / float64(2*depth) }
-	rows := []row{{1, -spread, spread, true, true}}
+	var buf [16]row // the rows pending at once, 14 at most in casts over random walls
+	rows := append(buf[:0], row{1, -spread, spread, true, true})
 	for len(rows) > 0 {
 		r := rows[len(rows)-1]
 		rows = rows[:len(rows)-1]
@@ -308,22 +335,23 @@ func ShadowCast(x, y, dx, dy int, spread float64, reach int, opaque func(x, y in
 		if r.outEnd && d*r.end-0.5 == float64(hi) {
 			last++
 		}
-		wasWall, any := false, false
-		for col := first; col <= last; col++ {
-			cx, cy := x+r.depth*dx+col*px, y+r.depth*dy+col*py
+		cx, cy := x+r.depth*dx+first*px, y+r.depth*dy+first*py
+		wasWall := true
+		for col := first; col <= last; col, cx, cy = col+1, cx+px, cy+py {
 			wall := opaque(cx, cy)
 			if col >= lo && col <= hi && (wall || float64(col) >= d*r.start && float64(col) <= d*r.end) {
 				lit(cx, cy)
 			}
-			switch {
-			case any && wasWall && !wall:
-				r.start, r.outStart = slope(r.depth, col), false
-			case any && !wasWall && wall:
-				rows = append(rows, row{r.depth + 1, r.start, slope(r.depth, col), r.outStart, false})
+			if col > first && wall != wasWall {
+				if wall {
+					rows = append(rows, row{r.depth + 1, r.start, slope(r.depth, col), r.outStart, false})
+				} else {
+					r.start, r.outStart = slope(r.depth, col), false
+				}
 			}
-			wasWall, any = wall, true
+			wasWall = wall
 		}
-		if any && !wasWall {
+		if !wasWall {
 			rows = append(rows, row{r.depth + 1, r.start, r.end, r.outStart, r.outEnd})
 		}
 	}

@@ -255,5 +255,7 @@ func (f Footprint3) Valid() bool {
 
 // Covers reports whether f's cells around a header hold o's around the same header
 func (f Footprint3) Covers(o Footprint3) bool {
-	return f.Flat().Covers(o.Flat()) && f.HeaderZ >= o.HeaderZ && f.Depth-f.HeaderZ >= o.Depth-o.HeaderZ
+	return f.HeaderX >= o.HeaderX && f.HeaderY >= o.HeaderY && f.HeaderZ >= o.HeaderZ &&
+		f.Width-f.HeaderX >= o.Width-o.HeaderX && f.Height-f.HeaderY >= o.Height-o.HeaderY &&
+		f.Depth-f.HeaderZ >= o.Depth-o.HeaderZ
 }

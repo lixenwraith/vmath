@@ -40,6 +40,10 @@ jobs:
     - name: Test at GOAMD64=v3
       run: GOAMD64=v3 go test ./...
 
+    # The vectors' side of its build constraint, on AVX2.
+    - name: Test with GOEXPERIMENT=simd
+      run: GOEXPERIMENT=simd go vet ./... && GOEXPERIMENT=simd go test ./...
+
     - name: Test with a 32-bit int
       run: GOARCH=386 go test ./...
 
