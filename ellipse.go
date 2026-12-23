@@ -4,7 +4,7 @@ import "math"
 
 // EllipseDistSq returns normalized squared distance for ellipse containment
 // Result <= 1.0 means point is inside ellipse. Its products round before they add, so
-// a point on the edge is inside on every target.
+// a point on the edge falls to one side of it on every target.
 func EllipseDistSq(dx, dy, invRxSq, invRySq float64) float64 {
 	return float64(dx*dx*invRxSq) + float64(dy*dy*invRySq)
 }

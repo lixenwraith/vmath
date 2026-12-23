@@ -102,9 +102,7 @@ type Kinetic3D struct {
 	Pos, Vel, Accel vmath.Vec3
 }
 
-// residue reports whether v is what rounding leaves where parts of a size cancel. It
-// and its callers square nothing: a sum of squares shared with what follows moves its
-// last bit where a multiply fuses into an add.
+// residue reports whether v is what rounding leaves where parts of a size cancel
 func residue(v vmath.Vec3, size float64) bool {
 	margin := vmath.RoundingMargin * size
 	return math.Abs(v.X) <= margin && math.Abs(v.Y) <= margin && math.Abs(v.Z) <= margin

@@ -25,11 +25,11 @@ that proves wrong or that a document now states.
 - Vectors drawn at random are never parallel, so they do not show a sum that cancels
   on one target and leaves rounding on another: draw some along those before them,
   as `drawer` does.
-- Which product of a sum fuses follows the code around it. Testing a vector's
-  `MagnitudeSq` before normalizing it moved the normal's last bit at v3 and on
-  arm64, and testing its parts (`residue`) did not. The sum may be a caller's own: a
-  new body for an inlined bound moves the damping a caller writes after it, which no
-  lone call shows, so replay a program that inlines it at v3 and on arm64.
+- Which product of a sum fuses follows the code around it: one shared with a test
+  before it fused otherwise, and moved what followed by a last bit at v3 and on
+  arm64. The sum may be a caller's own: a new body for an inlined bound moves the
+  damping a caller writes after it, which no lone call shows, so replay a program
+  that inlines it at v3 and on arm64.
 - A function that inlines and ends in a product is part of its caller's sum where a
   build fuses: an early return added to `Smoothstep` kept its own bits and moved
   tunnel's on arm64, which a test of lone calls cannot see. In the same way
